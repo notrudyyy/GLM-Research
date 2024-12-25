@@ -10,6 +10,10 @@ Requirements:
 Example repo for integration with Neo4j Graph DB:
 https://github.com/neo4j-product-examples/neo4j-gnn-llm-example
 """
+import os
+
+# os.environ["CUDA_VISIBLE_DEVICES"] = "0,2"
+
 import argparse
 import gc
 import math
@@ -95,7 +99,7 @@ def get_loss(model, batch, model_save_name) -> Tensor:
     if model_save_name == 'llm':
         return model(batch.question, batch.label, batch.desc)
     else:
-        return model(batch.question, batch.x, batch.edge_index, batch.batch,
+        return model(batch.question, batch.x, batch.edge_index.to(torch.int64), batch.batch,
                      batch.label, batch.edge_attr, batch.desc)
 
 
@@ -103,7 +107,7 @@ def inference_step(model, batch, model_save_name):
     if model_save_name == 'llm':
         return model.inference(batch.question, batch.desc)
     else:
-        return model.inference(batch.question, batch.x, batch.edge_index,
+        return model.inference(batch.question, batch.x, batch.edge_index.to(torch.int64),
                                batch.batch, batch.edge_attr, batch.desc)
 
 
