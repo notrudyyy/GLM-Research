@@ -8,7 +8,8 @@ from sklearn.metrics import roc_auc_score
 
 # Define command-line flags
 FLAGS = flags.FLAGS
-flags.DEFINE_string("dataset_root", "/scratch/akshit.sinha/BACE", "Root directory for the dataset.")
+flags.DEFINE_string("dataset", "BBBP", "Name of the dataset to use.")
+flags.DEFINE_string("dataset_root", f"/scratch/akshit.sinha/BBBP", "Root directory for the dataset.")
 flags.DEFINE_integer("hidden_dim", 128, "Hidden dimension of the GNN model.")
 flags.DEFINE_float("learning_rate", 0.0001, "Learning rate for the optimizer.")
 flags.DEFINE_integer("batch_size", 32, "Batch size for training and evaluation.")
@@ -101,7 +102,7 @@ def main(_):
     
     # Load the BBBP dataset
     logging.info("Loading dataset...")
-    dataset = MoleculeNet(root=FLAGS.dataset_root, name="BACE")
+    dataset = MoleculeNet(root=FLAGS.dataset_root, name=FLAGS.dataset)
 
     # Dataset splits
     logging.info("Splitting dataset...")
@@ -132,19 +133,19 @@ def main(_):
     model = GNN(input_dim=dataset.num_node_features, hidden_dim=FLAGS.hidden_dim, output_dim=2).to(device)
     optimizer = torch.optim.Adam(model.parameters(), lr=FLAGS.learning_rate)
 
-    # # Training loop
-    # logging.info("Starting training...")
-    # best_val_auc = 0
-    # for epoch in range(1, FLAGS.num_epochs + 1):
-    #     loss = train(model, train_loader, optimizer, device)
-    #     if epoch % 10 == 0:
-    #         val_acc = evaluate(model, val_loader, device)
-    #         logging.info(f"Epoch {epoch:02d}: Loss = {loss:.4f}, Validation AUC = {val_acc:.4f}")
-    #         if val_acc > best_val_auc:
-    #             best_val_auc = val_acc
-    #             logging.info(f"Best validation AUC so far. Saving model...")
-    #             # save the model
-    #             torch.save(model.state_dict(), "models/gnn.pth")
+    # Training loop
+    logging.info("Starting training...")
+    best_val_auc = 0
+    for epoch in range(1, FLAGS.num_epochs + 1):
+        loss = train(model, train_loader, optimizer, device)
+        if epoch % 10 == 0:
+            val_acc = evaluate(model, val_loader, device)
+            logging.info(f"Epoch {epoch:02d}: Loss = {loss:.4f}, Validation AUC = {val_acc:.4f}")
+            if val_acc > best_val_auc:
+                best_val_auc = val_acc
+                logging.info(f"Best validation AUC so far. Saving model...")
+                # save the model
+                torch.save(model.state_dict(), "models/gnn.pth")
                 
     # load the best model
     model = GNN(input_dim=dataset.num_node_features, hidden_dim=FLAGS.hidden_dim, output_dim=2).to(device)
