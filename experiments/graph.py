@@ -6,16 +6,6 @@ from torch_geometric.nn import GCNConv, global_mean_pool, GATv2Conv
 from absl import app, flags, logging
 from sklearn.metrics import roc_auc_score
 
-# Define command-line flags
-FLAGS = flags.FLAGS
-flags.DEFINE_string("dataset", "BBBP", "Name of the dataset to use.")
-flags.DEFINE_string("dataset_root", f"/scratch/akshit.sinha/BBBP", "Root directory for the dataset.")
-flags.DEFINE_integer("hidden_dim", 128, "Hidden dimension of the GNN model.")
-flags.DEFINE_float("learning_rate", 0.0001, "Learning rate for the optimizer.")
-flags.DEFINE_integer("batch_size", 32, "Batch size for training and evaluation.")
-flags.DEFINE_integer("num_epochs", 1000, "Number of training epochs.")
-flags.DEFINE_bool("use_cuda", True, "Use GPU if available.")
-
 # Define the GNN model
 class GNN(torch.nn.Module):
     def __init__(self, input_dim, hidden_dim, output_dim, num_heads=4):
@@ -156,4 +146,14 @@ def main(_):
     logging.info(f"Final Test AUC: {test_acc:.4f}")
 
 if __name__ == "__main__":
+    # Define command-line flags
+    FLAGS = flags.FLAGS
+    flags.DEFINE_string("dataset", "BBBP", "Name of the dataset to use.")
+    flags.DEFINE_string("dataset_root", f"/scratch/akshit.sinha/BBBP", "Root directory for the dataset.")
+    flags.DEFINE_integer("hidden_dim", 128, "Hidden dimension of the GNN model.")
+    flags.DEFINE_float("learning_rate", 0.0001, "Learning rate for the optimizer.")
+    flags.DEFINE_integer("batch_size", 32, "Batch size for training and evaluation.")
+    flags.DEFINE_integer("num_epochs", 1000, "Number of training epochs.")
+    flags.DEFINE_bool("use_cuda", True, "Use GPU if available.")
+
     app.run(main)
