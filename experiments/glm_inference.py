@@ -14,7 +14,7 @@ from sklearn.metrics import roc_auc_score
 from transformers import PreTrainedModel, AutoModelForCausalLM, AutoTokenizer
 
 from graph import GNN
-from plotting import plot_attention_layer
+from plotting import plot_attention_layer, plot_tokenwise_averages
 
 from tqdm import tqdm
 
@@ -159,8 +159,12 @@ def main(_):
     print(prompt)
     llm_data = llm_tokenizer(prompt, return_tensors="pt", padding=True).to(device)
     
+    # To print token number vs token
+    # for tokid, token in enumerate(llm_data["input_ids"].flatten()):
+    #     print(f"{tokid} : {llm_tokenizer.decode(token)}")
+    
     # inference
-    outputs = model(gnn_data, llm_data, return_attentions=True)
+    outputs = model(gnn_data, llm_data.copy(), return_attentions=True)
     
     logging.info(len(outputs.attentions))
     logging.info(outputs.attentions[-1].shape)
@@ -168,7 +172,10 @@ def main(_):
     for layer_idx, layer_attention in enumerate(outputs.attentions):
         plot_attention_layer(layer_attention.detach().cpu().numpy(), layer_name=f"Layer {layer_idx}", save_path=f"../logs_and_plots/plots/attns/llama_bbbp_{layer_idx}_layer/")
     
-
+    gnn_token_idxs = torch.argwhere(llm_data["input_ids"].flatten() == len(llm_tokenizer)-1).flatten()
+    text_token_idxs = torch.argwhere(llm_data["input_ids"].flatten() != len(llm_tokenizer)-1).flatten()
+    print(gnn_token_idxs.shape)
+    plot_tokenwise_averages(outputs.attentions, gnn_token_idxs, text_token_idxs)
 
 if __name__ == "__main__":
     app.run(main)

@@ -1,0 +1,142 @@
+0 : <s>
+1 : Given
+2 : the
+3 : representation
+4 : of
+5 : a
+6 : mole
+7 : c
+8 : ule
+9 : :
+10 :
+11 : <GNN>
+12 :
+13 : <GNN>
+14 :
+15 : <GNN>
+16 :
+17 : <GNN>
+18 :
+19 : <GNN>
+20 :
+21 : <GNN>
+22 :
+23 : <GNN>
+24 :
+25 : <GNN>
+26 :
+27 : <GNN>
+28 :
+29 : <GNN>
+30 :
+31 : <GNN>
+32 :
+33 : <GNN>
+34 :
+35 : <GNN>
+36 :
+37 : <GNN>
+38 :
+39 : <GNN>
+40 :
+41 : <GNN>
+42 :
+43 : <GNN>
+44 :
+45 : <GNN>
+46 :
+47 : <GNN>
+48 :
+49 : <GNN>
+50 :
+51 : <GNN>
+52 :
+53 : <GNN>
+54 :
+55 : <GNN>
+56 :
+57 : <GNN>
+58 :
+59 : <GNN>
+60 :
+61 : <GNN>
+62 :
+63 : <GNN>
+64 :
+65 : <GNN>
+66 :
+67 : <GNN>
+68 : ,
+69 : answer
+70 : the
+71 : following
+72 : question
+73 : .
+74 :
+
+75 : Question
+76 : :
+77 : In
+78 : general
+79 : ,
+80 : mole
+81 : cules
+82 : that
+83 : pass
+84 : ively
+85 : diff
+86 : use
+87 : across
+88 : the
+89 : brain
+90 : blood
+91 : bar
+92 : rier
+93 : have
+94 : the
+95 : mole
+96 : cular
+97 : weight
+98 : less
+99 : than
+100 :
+101 : 5
+102 : 0
+103 : 0
+104 : ,
+105 : with
+106 : a
+107 : Log
+108 : P
+109 : of
+110 :
+111 : 2
+112 : -
+113 : 4
+114 : ,
+115 : and
+116 : no
+117 : more
+118 : than
+119 : five
+120 : hydro
+121 : gen
+122 : bond
+123 : don
+124 : ors
+125 : or
+126 : accept
+127 : ors
+128 : .
+129 : Can
+130 : this
+131 : mole
+132 : c
+133 : ule
+134 : pass
+135 : brain
+136 : blood
+137 : bar
+138 : rier
+139 : ?
+140 :
