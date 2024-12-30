@@ -1,4 +1,7 @@
 import os
+
+os.environ["HF_HOME"] = "/scratch/anirudh.vempati/hfcache"
+
 import gc
 import torch
 import torch.nn.functional as F
@@ -19,7 +22,6 @@ FLAGS = flags.FLAGS
 flags.DEFINE_string("llm", "meta-llama/Llama-2-7b-chat-hf", "LLM to use.")
 flags.DEFINE_string("dataset", "BBBP", "Name of the dataset to use.")
 flags.DEFINE_string("dataset_root", f"/scratch/akshit.sinha/", "Root directory for the dataset.")
-flags.DEFINE_string("hf_cache", f"/scratch/anirudh.vempati/hfcache", "Hugging face cache dir.")
 flags.DEFINE_integer("hidden_dim", 128, "Hidden dimension of the GNN model.")
 flags.DEFINE_float("learning_rate", 1e-3, "Learning rate for the optimizer.")
 flags.DEFINE_integer("batch_size", 1, "Batch size for training and evaluation.")
@@ -196,7 +198,6 @@ def main(_):
                 torch.save(model.projector.state_dict(), f"../saved_models/{os.path.basename(FLAGS.llm)}_projector.pth")
                 
     # load the best model
-    # model = GNN(input_dim=dataset.num_node_features, hidden_dim=FLAGS.hidden_dim, output_dim=2).to(device)
     model.projector.load_state_dict(torch.load(f"../saved_models/{os.path.basename(FLAGS.llm)}_projector.pth"))
 
     # Test the model
