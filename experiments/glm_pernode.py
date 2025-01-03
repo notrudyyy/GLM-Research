@@ -20,13 +20,13 @@ from tqdm import tqdm
 # Define command-line flags
 FLAGS = flags.FLAGS
 flags.DEFINE_string("llm", "meta-llama/Llama-2-7b-chat-hf", "LLM to use.")
-flags.DEFINE_string("dataset", "BBBP", "Name of the dataset to use.")
+flags.DEFINE_string("dataset", "BACE", "Name of the dataset to use.")
 flags.DEFINE_string("dataset_root", f"/scratch/akshit.sinha/", "Root directory for the dataset.")
 flags.DEFINE_string("warmstart", f"", "Continues the training with earlier chkpt.")
 flags.DEFINE_integer("hidden_dim", 128, "Hidden dimension of the GNN model.")
 flags.DEFINE_float("learning_rate", 1e-3, "Learning rate for the optimizer.")
 flags.DEFINE_integer("batch_size", 1, "Batch size for training and evaluation.")
-flags.DEFINE_integer("num_epochs", 10, "Number of training epochs.")
+flags.DEFINE_integer("num_epochs", 30, "Number of training epochs.")
 flags.DEFINE_bool("use_cuda", True, "Use GPU if available.")
 
 dataset_questions = {
@@ -102,7 +102,7 @@ def train(model, gnn_train_loader, llm_prompt, llm_tokenizer, optimizer, device)
         skip_batch = False
         for batch_id, label in enumerate(gnn_data.y):
             temp = (llm_prompt+"Yes" if label == 1 else llm_prompt+"No").split("<GNN>")
-            prompt = temp[0] + "<GNN> "*(torch.sum(gnn_data.batch == batch_id).item()-1)+"<GNN>" + temp[1]
+            prompt = temp[0] + "<GNN>"*torch.sum(gnn_data.batch == batch_id).item() + temp[1]
             if torch.sum(gnn_data.batch == batch_id).item() == 0:
                 skip_batch = True
             prompts.append(prompt)
@@ -132,7 +132,7 @@ def evaluate(model, gnn_eval_loader, llm_prompt, llm_tokenizer, device):
             prompts = []
             for batch_id, label in enumerate(gnn_data.y):
                 temp = llm_prompt.split("<GNN>")
-                prompt = temp[0] + "<GNN> "*(torch.sum(gnn_data.batch == batch_id).item()-1)+"<GNN>" + temp[1]
+                prompt = temp[0] + "<GNN>"*torch.sum(gnn_data.batch == batch_id).item() + temp[1]
                 prompts.append(prompt)
             gnn_data = gnn_data.to(device)
             gnn_data.x = gnn_data.x.float()
