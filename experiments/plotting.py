@@ -1,7 +1,11 @@
 import os
+import gc
 import torch
 import seaborn as sns
 import matplotlib.pyplot as plt
+
+from tqdm import tqdm
+
 
 # Function to plot attentions for one layer
 def plot_attention_layer(attn_matrix, layer_name="Layer", save_path=None):
@@ -43,6 +47,82 @@ def plot_attention_layer(attn_matrix, layer_name="Layer", save_path=None):
                 plt.show()
 
             plt.close()
+
+def analyze_attention(
+    attention_weights, # (layers, heads, seqlen, seqlen)
+    gnn_token_mask,
+    text_token_mask,
+    layer_indices,
+    history,
+):
+    if history is None:
+        history = {
+            'mean_gnn_to_text': [],
+            'mean_text_to_text': [],
+            # 'max_gnn_to_text': [],
+            # 'max_text_to_text': []
+        }
+
+    if layer_indices == "all":
+        layer_indices = list(range(attention_weights.size(0)))
+    elif layer_indices == "last":
+        layer_indices = -1
+    
+    history["mean_gnn_to_text"].append(torch.mean(attention_weights[layer_indices, :, -1][..., gnn_token_mask]).item())
+    history["mean_text_to_text"].append(torch.mean(attention_weights[layer_indices, :, -1][..., text_token_mask]).item())
+    # history["max_gnn_to_text"].append(torch.max(attention_weights[layer_indices, :, -1][..., gnn_token_mask]).item())
+    # history["max_text_to_text"].append(torch.max(attention_weights[layer_indices, :, -1][..., text_token_mask]).item())
+
+    return history
+
+def plot_attention_patterns(history, save_path):
+    plt.clf()
+    plt.xlabel("Tokens generated")
+    plt.ylabel("Average attention")
+    for key in history.keys():
+        plt.plot(list(range(len(history[key]))), history[key], label=" ".join(k.capitalize() for k in key.split("_")))
+    plt.legend()
+    plt.savefig(save_path, dpi=300)
+
+def generate_and_analyze(model, gnn_data, initial_llm_data, tokenizer, max_tokens=128):
+    history = None
+    current_data = initial_llm_data.copy()
+    
+    for _ in tqdm(range(max_tokens)):
+        with torch.no_grad():
+            outputs = model(gnn_data, current_data.copy(), return_attentions=True)
+        
+        # Get the next token
+        next_token = outputs.logits[:, -1, :].argmax(dim=-1)
+        
+        # Get GNN and text token indices
+        gnn_token_idxs = torch.argwhere(current_data['input_ids'].flatten() == len(tokenizer)-1).flatten()
+        text_token_idxs = torch.argwhere(current_data['input_ids'].flatten() != len(tokenizer)-1).flatten()
+        
+        # Analyze attention patterns
+        history = analyze_attention(
+            attention_weights=torch.stack(outputs.attentions).squeeze(1),
+            gnn_token_mask=gnn_token_idxs,
+            text_token_mask=text_token_idxs,
+            layer_indices="all",
+            history=history
+        )
+        
+        # Update the input ids and attention mask
+        current_data['input_ids'] = torch.cat([current_data['input_ids'], next_token.unsqueeze(0)], dim=1)
+        current_data['attention_mask'] = torch.cat([
+            current_data['attention_mask'],
+            torch.ones((1, 1), device=current_data['attention_mask'].device)
+        ], dim=1)
+
+        # Stop if we generate an EOS token
+        if next_token.item() == tokenizer.eos_token_id:
+            break
+
+        gc.collect()
+        torch.cuda.empty_cache()
+    
+    return history, current_data
 
 # To plot per head each of the 6
 def plot_tokenwise_averages(attentions, gnn_token_idxs, text_token_idxs):

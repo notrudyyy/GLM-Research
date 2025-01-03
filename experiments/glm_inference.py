@@ -9,14 +9,11 @@ from torch_geometric.datasets import MoleculeNet
 from torch_geometric.loader import DataLoader
 from torch_geometric import seed_everything
 from absl import app, flags, logging
-from sklearn.metrics import roc_auc_score
 
 from transformers import PreTrainedModel, AutoModelForCausalLM, AutoTokenizer
 
 from graph import GNN
-from plotting import plot_attention_layer, plot_tokenwise_averages
-
-from tqdm import tqdm
+from plotting import generate_and_analyze, plot_attention_patterns
 
 # Define command-line flags
 FLAGS = flags.FLAGS
@@ -123,7 +120,7 @@ def main(_):
     test_loader = DataLoader(test_dataset, batch_size=FLAGS.batch_size, shuffle=False)
 
     # Setup device
-    device = torch.device("cuda:2" if FLAGS.use_cuda and torch.cuda.is_available() else "cpu")
+    device = torch.device("cuda:1" if FLAGS.use_cuda and torch.cuda.is_available() else "cpu")
     logging.info(f"Using device: {device}")
 
     # Load the GNN
@@ -157,25 +154,15 @@ def main(_):
     temp = llm_prompt.split("<GNN>")
     prompt = temp[0] + "<GNN> "*(gnn_data.x.size(0)-1) + "<GNN>" + temp[1]
     print(prompt)
-    llm_data = llm_tokenizer(prompt, return_tensors="pt", padding=True).to(device)
+    llm_data = llm_tokenizer(prompt, return_tensors="pt").to(device)
     
     # To print token number vs token
     # for tokid, token in enumerate(llm_data["input_ids"].flatten()):
     #     print(f"{tokid} : {llm_tokenizer.decode(token)}")
     
-    # inference
-    outputs = model(gnn_data, llm_data.copy(), return_attentions=True)
-    
-    logging.info(len(outputs.attentions))
-    logging.info(outputs.attentions[-1].shape)
-    
-    for layer_idx, layer_attention in enumerate(outputs.attentions):
-        plot_attention_layer(layer_attention.detach().cpu().numpy(), layer_name=f"Layer {layer_idx}", save_path=f"../logs_and_plots/plots/attns/llama_bbbp_{layer_idx}_layer/")
-    
-    gnn_token_idxs = torch.argwhere(llm_data["input_ids"].flatten() == len(llm_tokenizer)-1).flatten()
-    text_token_idxs = torch.argwhere(llm_data["input_ids"].flatten() != len(llm_tokenizer)-1).flatten()
-    print(gnn_token_idxs.shape)
-    plot_tokenwise_averages(outputs.attentions, gnn_token_idxs, text_token_idxs)
+    history, current_data = generate_and_analyze(model, gnn_data, llm_data, llm_tokenizer)
+    print(llm_tokenizer.decode(current_data["input_ids"].squeeze()))
+    plot_attention_patterns(history, save_path="../logs_and_plots/plots/attention/genplot.png")
 
 if __name__ == "__main__":
     app.run(main)
