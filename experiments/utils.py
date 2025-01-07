@@ -3,7 +3,7 @@ import networkx as nx
 import seaborn as sns
 import torch
 import os
-
+import numpy as np
 
 # 1. Visualize Attention Scores
 def visualize_attention(edge_index, att_scores, input_dir, threshold=0.5, layer=None, sample_id=None):
@@ -190,3 +190,78 @@ def export_attention_to_graphml(edge_index, attention_weights, input_dir, graph_
     nx.write_graphml(G, output_path)
 
     print(f"Graph exported successfully to {output_path}.")
+
+def compute_attention_scores(attention_outputs, token_id, output_dir, gnn_tokens=(0,0)):
+    """
+    Computes attention scores for a specific token ID and saves heatmaps as images.
+
+    Parameters:
+        attention_outputs (numpy.ndarray): Attention outputs of shape [num_layers, num_heads, num_tokens, num_tokens].
+        token_id (int): The token index to compute attention scores for.
+        output_dir (str): Directory where the plots will be saved.
+        gnn_tokens (tuple): Tuple of start and end token indices for the GNN tokens.
+    Returns:
+        dict: A dictionary containing:
+              - 'token_attention': [num_layers, num_heads] matrix of attention scores for the token.
+              - 'avg_across_heads': [num_layers] array, average attention to the token across heads.
+              - 'avg_across_layers': [num_heads] array, average attention to the token across layers.
+    """
+    num_layers, num_heads, num_tokens, _ = attention_outputs.shape
+    if token_id >= num_tokens:
+        raise ValueError(f"token_id {token_id} is out of bounds for num_tokens {num_tokens}")
+    
+    os.makedirs(output_dir, exist_ok=True)
+    
+    # Extract attention scores for the token across all layers and heads
+    token_attention = attention_outputs[:, :, :, token_id]  # Shape: [num_layers, num_heads, num_tokens]
+    token_attention_mean = np.mean(token_attention, axis=-1)  # Shape: [num_layers, num_heads] (mean of attention given to the token)
+
+    # Compute averages
+    avg_across_heads = np.mean(token_attention_mean, axis=1)  # Shape: [num_layers]
+    avg_across_layers = np.mean(token_attention_mean, axis=0)  # Shape: [num_heads]
+    
+    if gnn_tokens != (0,0):
+        gnn_id_start, gnn_id_end = gnn_tokens
+    
+    if token_id >= gnn_id_start and token_id <= gnn_id_end:
+        token_id = f"{token_id}-gnn-{token_id - gnn_id_start}"
+    else:
+        token_id = f"{token_id}-text"
+
+    # Plot heatmap of attention scores
+    plt.figure(figsize=(12, 6))
+    sns.heatmap(token_attention_mean, annot=False, cmap="coolwarm", cbar=True, vmin=0, vmax=1)
+    plt.title(f"Attention Given to Token {token_id}")
+    plt.xlabel("Heads")
+    plt.ylabel("Layers")
+    heatmap_path = os.path.join(output_dir, f"token_{token_id}_attention_heatmap.png")
+    plt.savefig(heatmap_path)
+    plt.close()
+
+    # Plot averages across heads
+    plt.figure(figsize=(8, 4))
+    plt.plot(avg_across_heads, marker='o')
+    plt.title(f"Average Attention Across Heads for Token {token_id}")
+    plt.xlabel("Layers")
+    plt.ylabel("Average Attention")
+    plt.grid()
+    avg_heads_path = os.path.join(output_dir, f"token_{token_id}_avg_across_heads.png")
+    plt.savefig(avg_heads_path)
+    plt.close()
+
+    # Plot averages across layers
+    plt.figure(figsize=(8, 4))
+    plt.plot(avg_across_layers, marker='o')
+    plt.title(f"Average Attention Across Layers for Token {token_id}")
+    plt.xlabel("Heads")
+    plt.ylabel("Average Attention")
+    plt.grid()
+    avg_layers_path = os.path.join(output_dir, f"token_{token_id}_avg_across_layers.png")
+    plt.savefig(avg_layers_path)
+    plt.close()
+
+    return {
+        "token_attention": token_attention_mean,
+        "avg_across_heads": avg_across_heads,
+        "avg_across_layers": avg_across_layers,
+    }

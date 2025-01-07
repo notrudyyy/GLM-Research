@@ -186,7 +186,7 @@ def main(_):
     test_loader = DataLoader(test_dataset, batch_size=FLAGS.batch_size, shuffle=False)
 
     # Setup device
-    device = torch.device("cuda:2" if FLAGS.use_cuda and torch.cuda.is_available() else "cpu")
+    device = torch.device("cuda" if FLAGS.use_cuda and torch.cuda.is_available() else "cpu")
     logging.info(f"Using device: {device}")
 
     # Load the GNN

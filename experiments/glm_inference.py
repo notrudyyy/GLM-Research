@@ -19,7 +19,8 @@ from utils import (
     visualize_attention,
     plot_headwise_comparison,
     export_attention_to_graphml,
-    plot_mean_attn_heatmap
+    plot_mean_attn_heatmap,
+    compute_attention_scores
 )
 
 # Define command-line flags
@@ -41,6 +42,7 @@ flags.DEFINE_multi_enum(
 flags.DEFINE_integer("num_test_samples", 10, "Number of test samples to evaluate.")
 flags.DEFINE_bool("return_attentions", False, "Return attentions from the model.")
 flags.DEFINE_bool("extract_history", False, "Extract history from the model.")
+flags.DEFINE_bool("print_token_data", False, "Print token data.")
 
 dataset_questions = {
     "BBBP": "In general, molecules that passively diffuse across the brain blood barrier have the molecular weight less than 500, with a LogP of 2-4, and no more than five hydrogen bond donors or acceptors. Can this molecule pass brain blood barrier?",
@@ -146,7 +148,7 @@ def analyze_gnn_attention(attention_weights, sample_id):
     #         layer=i,
     #         sample_id=sample_id,
     #     )
-    
+
     plot_mean_attn_heatmap(
         att_scores=attention_weights,
         input_dir=input_dir,
@@ -221,7 +223,7 @@ def main(_):
         llm_tokenizer.add_special_tokens({"additional_special_tokens": ["<GNN>"]})
         llm_model.resize_token_embeddings(len(llm_tokenizer))
 
-        llm_prompt = f"Given the representation of a molecule: <GNN>, answer the following question.\nQuestion: {dataset_questions[FLAGS.dataset]}\n"
+        llm_prompt = f"Given the representation of a molecule:<GNN>, answer the following question.\nQuestion: {dataset_questions[FLAGS.dataset]}\n"
 
         # Initialize model, optimizer
         logging.info("Initializing GLM model and optimizer...")
@@ -236,7 +238,8 @@ def main(_):
         # load the best model
         model.projector.load_state_dict(
             torch.load(
-                f"../saved_models/{os.path.basename(FLAGS.llm)}_projector_pernode_nospace_{FLAGS.dataset.lower()}_30.pth"
+                f"../saved_models/{os.path.basename(FLAGS.llm)}_projector_pernode_nospace_{FLAGS.dataset.lower()}_30.pth",
+                map_location='cuda'
             )
         )
 
@@ -268,14 +271,37 @@ def main(_):
             prompt = temp[0] + "<GNN>" * (gnn_data.x.size(0)) + temp[1]
             print(prompt)
             llm_data = llm_tokenizer(prompt, return_tensors="pt").to(device)
-
-            outputs = model(gnn_data, llm_data, id=str(i))
-
-            if FLAGS.extract_history:
+            total_toks = len(llm_data['input_ids'].flatten())
+            if FLAGS.print_token_data:
+                logging.info(f"Total tokens: {total_toks}")
                 # To print token number vs token
+                gnn_tokens = []
                 for tokid, token in enumerate(llm_data["input_ids"].flatten()):
                     print(f"{tokid} : {llm_tokenizer.decode(token)}")
+                    if llm_tokenizer.decode(token) == "<GNN>":
+                        gnn_tokens.append(tokid)
+                
+                # get the min and max token ids
+                gnn_tokens = (min(gnn_tokens), max(gnn_tokens))
 
+            if FLAGS.return_attentions:
+                outputs = model(
+                    gnn_data, llm_data, return_attentions=True, id=str(i)
+                )
+                attn_weights = outputs.attentions
+                # remove batch dimension
+                attn_weights = [layer.squeeze(0) for layer in attn_weights]
+                # stack and shift to cpu
+                attn_weights = torch.stack(attn_weights).cpu().detach().numpy()
+                print(attn_weights.shape)
+                
+                for j in range(total_toks):
+                    compute_attention_scores(attn_weights, j, output_dir=f"../logs_and_plots/plots/token_attns/{FLAGS.dataset.lower()}", gnn_tokens=gnn_tokens)
+                
+            else:
+                outputs = model(gnn_data, llm_data, id=str(i))
+
+            if FLAGS.extract_history:
                 history, current_data = generate_and_analyze(
                     model, gnn_data, llm_data, llm_tokenizer
                 )
