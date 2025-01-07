@@ -7,6 +7,48 @@ import matplotlib.pyplot as plt
 from tqdm import tqdm
 
 
+def plot_embeddings(embeddings, labels=None, save_path=None):
+    """
+    Plots the embeddings in 2D using PCA and saves the plot to a file.
+
+    Parameters:
+        embeddings (np.ndarray): The embeddings to plot.
+        labels (np.ndarray or None): The labels for each embedding.
+        save_path (str or None): Path to save the plot. If None, displays the plot interactively.
+    """
+
+    # Import PCA
+    from sklearn.decomposition import PCA
+    
+    
+    # if squeeze needed
+    if embeddings.shape[0] == 1:
+        embeddings = embeddings.squeeze(0)
+    
+    print("Embeddings shape:")
+    print(embeddings.shape)
+
+    # Reduce dimensionality to 2D
+    pca = PCA(n_components=2)
+    embeddings_2d = pca.fit_transform(embeddings)
+
+    # Create plot
+    plt.figure(figsize=(10, 8))
+    scatter = plt.scatter(embeddings_2d[:, 0], embeddings_2d[:, 1], c=labels, cmap="tab10")
+    if labels is not None:
+        plt.colorbar(scatter)
+    plt.title("PCA Visualization of Embeddings")
+    plt.xlabel("Principal Component 1")
+    plt.ylabel("Principal Component 2")
+
+    if save_path:
+        os.makedirs(os.path.dirname(save_path), exist_ok=True)
+        plt.savefig(save_path, dpi=300)
+    else:
+        plt.show()
+
+    plt.close()
+    
 # Function to plot attentions for one layer
 def plot_attention_layer(attn_matrix, layer_name="Layer", save_path=None):
     """
@@ -104,7 +146,7 @@ def generate_and_analyze(model, gnn_data, initial_llm_data, tokenizer, max_token
             attention_weights=torch.stack(outputs.attentions).squeeze(1),
             gnn_token_mask=gnn_token_idxs,
             text_token_mask=text_token_idxs,
-            layer_indices="all",
+            layer_indices="last",
             history=history
         )
         

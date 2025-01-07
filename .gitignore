@@ -2,4 +2,4 @@ models/
 
 __pycache__/
 
-logs_and_plots/plots/attns/
+logs_and_plots/plots
