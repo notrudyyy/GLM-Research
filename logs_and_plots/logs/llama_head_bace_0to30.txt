@@ -1,0 +1,39 @@
+Epoch 01: Loss = 0.6905, Validation AUC = 0.7688
+Best validation AUC so far. Saving model...
+Epoch 02: Loss = 0.4291, Validation AUC = 0.8237
+Best validation AUC so far. Saving model...
+Epoch 03: Loss = 0.3736, Validation AUC = 0.6855
+Epoch 04: Loss = 0.3282, Validation AUC = 0.7545
+Epoch 05: Loss = 0.3185, Validation AUC = 0.8345
+Best validation AUC so far. Saving model...
+Epoch 06: Loss = 0.2732, Validation AUC = 0.7315
+Epoch 07: Loss = 0.2724, Validation AUC = 0.7258
+Epoch 08: Loss = 0.2649, Validation AUC = 0.8402
+Best validation AUC so far. Saving model...
+Epoch 09: Loss = 0.2576, Validation AUC = 0.8267
+Epoch 10: Loss = 0.2337, Validation AUC = 0.8077
+Epoch 11: Loss = 0.2443, Validation AUC = 0.8214
+Epoch 12: Loss = 0.2386, Validation AUC = 0.7869
+Epoch 13: Loss = 0.2347, Validation AUC = 0.8570
+Best validation AUC so far. Saving model...
+Epoch 14: Loss = 0.2268, Validation AUC = 0.8554
+Epoch 15: Loss = 0.2158, Validation AUC = 0.8669
+Best validation AUC so far. Saving model...
+Epoch 16: Loss = 0.2243, Validation AUC = 0.8435
+Epoch 17: Loss = 0.2043, Validation AUC = 0.8612
+Epoch 18: Loss = 0.1973, Validation AUC = 0.8649
+Epoch 19: Loss = 0.2182, Validation AUC = 0.8315
+Epoch 20: Loss = 0.1986, Validation AUC = 0.8267
+Epoch 21: Loss = 0.1934, Validation AUC = 0.8727
+Best validation AUC so far. Saving model...
+Epoch 22: Loss = 0.1740, Validation AUC = 0.8492
+Epoch 23: Loss = 0.2055, Validation AUC = 0.8784
+Best validation AUC so far. Saving model...
+Epoch 24: Loss = 0.2026, Validation AUC = 0.8329
+Epoch 25: Loss = 0.1791, Validation AUC = 0.8497
+Epoch 26: Loss = 0.1707, Validation AUC = 0.8628
+Epoch 27: Loss = 0.1971, Validation AUC = 0.8444
+Epoch 28: Loss = 0.1781, Validation AUC = 0.8069
+Epoch 29: Loss = 0.1691, Validation AUC = 0.8566
+Epoch 30: Loss = 0.1810, Validation AUC = 0.8492
+Final Test AUC: 0.7712
