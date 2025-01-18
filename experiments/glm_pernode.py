@@ -56,6 +56,7 @@ class GLM(torch.nn.Module):
         llm: PreTrainedModel,
         llm_hdim: int,
         gnn_token_id: int,
+        disable_attn: bool = False,
     ) -> None:
         super(GLM, self).__init__()
         
@@ -64,6 +65,7 @@ class GLM(torch.nn.Module):
         self.embedding = llm.get_input_embeddings()
         self.projector = torch.nn.Linear(gnn_hdim*4, llm_hdim)
         self.gnn_token_id = gnn_token_id
+        self.disable_attn = disable_attn
     
     def forward(self, gnn_data, llm_data):
         self.gnn.requires_grad_(False)
@@ -88,6 +90,9 @@ class GLM(torch.nn.Module):
         del llm_data["input_ids"]
         llm_data["labels"][mask] = -100
         llm_data["inputs_embeds"] = inputs_embeds
+
+        if self.disable_attn:
+            llm_data["attention_mask"][:] = 0
 
         return self.llm(**llm_data)
 
@@ -142,6 +147,8 @@ def evaluate(model, gnn_eval_loader, llm_prompt, llm_tokenizer, device):
             
             labels.extend(gnn_data.y.squeeze(1).cpu().tolist())
             
+            # print(torch.sum(gnn_data.batch == batch_id).item(), out.logits[list(range(len(last_tok_pos))), last_tok_pos, yesno])
+
             if len(last_tok_pos) == 1:
                 pred = out.logits[list(range(len(last_tok_pos))), last_tok_pos, yesno].argmax(dim=0)
                 preds.append(pred.cpu())
