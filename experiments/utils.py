@@ -264,4 +264,5 @@ def compute_attention_scores(attention_outputs, token_id, output_dir, gnn_tokens
         "token_attention": token_attention_mean,
         "avg_across_heads": avg_across_heads,
         "avg_across_layers": avg_across_layers,
+        "overall_attention": np.mean(avg_across_layers)
     }

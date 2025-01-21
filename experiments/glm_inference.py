@@ -9,18 +9,19 @@ from torch_geometric.datasets import MoleculeNet
 from torch_geometric.loader import DataLoader
 from torch_geometric import seed_everything
 from absl import app, flags, logging
+import json
 
 from transformers import PreTrainedModel, AutoModelForCausalLM, AutoTokenizer
 
 from graph import GNN
-from plotting import generate_and_analyze, plot_attention_patterns, plot_embeddings
+from plotting import generate_and_analyze, plot_attention_patterns, plot_embeddings, plot_attention_layer
 from utils import (
     plot_attention_heatmap,
     visualize_attention,
     plot_headwise_comparison,
     export_attention_to_graphml,
     plot_mean_attn_heatmap,
-    compute_attention_scores
+    compute_attention_scores,
 )
 
 # Define command-line flags
@@ -162,6 +163,80 @@ def analyze_gnn_attention(attention_weights, sample_id):
         graph_name=f"attn_sample_{sample_id}.graphml",
     )
 
+def get_avg_attention(attentions, gnn_toks):
+    """
+    Calculate the average attention weights across both layers and heads for GNN tokens and test tokens, normalized by the number of tokens of each type.
+    
+    Args:
+    attentions: tensor of shape (num_layers, num_heads, num_tokens, num_tokens)
+    gnn_toks: tuple of min and max token ids for GNN tokens
+    
+    Returns:
+    avg_attns: list of average attention weights for GNN tokens and test tokens
+    """
+    gnn_start, gnn_end = gnn_toks
+    
+    print(attentions.shape)
+    
+    layer_attns_dict = {}
+    for i, layer in enumerate(range(attentions.shape[0])):
+        layer_attns = attentions[layer, :, :, :]
+        gnn_attns = layer_attns[:, :, gnn_start:gnn_end+1]
+        text_attns = layer_attns[:, :, :gnn_start]
+        print(f"Graph:",gnn_attns.shape)
+        
+        print(layer_attns[:, :, gnn_end+1:].shape)
+        
+        text_attns = torch.cat([text_attns, layer_attns[:, :, gnn_end+1:]], dim=2)
+        print(f"Text:",text_attns.shape)
+        
+        # gnn attns: (num_heads, num_gnn_tokens, num_tokens)
+        # text attns: (num_heads, num_text_tokens, num_tokens)
+        # get the average/max of the attention given to each type by all other tokens for each head
+        
+        layer_attns_dict[i] = {}
+        
+        layer_attns_dict[i]['average'] = {
+            "graph": (gnn_attns.sum() / gnn_attns.numel()).item(),
+            "text": (text_attns.sum() / text_attns.numel()).item()
+        }
+        
+        layer_attns_dict[i]['max'] = {
+            "graph": gnn_attns.max(dim=2)[0].mean().item(),
+            "text": text_attns.max(dim=2)[0].mean().item()
+        }
+        
+    head_attns_dict = {}
+    for i, head in enumerate(range(attentions.size(1))):
+        head_attns = attentions[:, head, :, :]
+        gnn_attns = head_attns[:, :, gnn_start:gnn_end+1]
+        text_attns = head_attns[:, :, :gnn_start]
+        text_attns = torch.cat([text_attns, head_attns[:, :, gnn_end+1:]], dim=2)
+
+        head_attns_dict[i] = {}
+
+        head_attns_dict[i]['average'] = {
+            "graph": (gnn_attns.sum() / gnn_attns.numel()).item(), 
+            "text": (text_attns.sum() / text_attns.numel()).item()
+        }
+        head_attns_dict[i]['max'] = {
+            "graph": gnn_attns.max(dim=2)[0].mean().item(),
+            "text": text_attns.max(dim=2)[0].mean().item()
+        }
+    
+    # log the attention weights
+    if "/" in FLAGS.llm:
+        FLAGS.llm = FLAGS.llm.split("/")[-1]
+
+    log_file_path = f"../logs_and_plots/logs/attentions_{FLAGS.llm}_{FLAGS.dataset.lower()}.json"
+    
+    with open(log_file_path, 'w') as f:
+        attns = {
+            'layerwise': layer_attns_dict,
+            'headwise': head_attns_dict
+        }
+        
+        json.dump(attns, f, indent=4)
 
 # Main function
 def main(_):
@@ -238,7 +313,7 @@ def main(_):
         # load the best model
         model.projector.load_state_dict(
             torch.load(
-                f"../saved_models/{os.path.basename(FLAGS.llm)}_projector_pernode_nospace_{FLAGS.dataset.lower()}_30.pth",
+                f"../saved_models/{os.path.basename(FLAGS.llm)}_projector_pernode_nospace_{FLAGS.dataset.lower()}.pth",
                 map_location='cuda'
             )
         )
@@ -272,18 +347,19 @@ def main(_):
             print(prompt)
             llm_data = llm_tokenizer(prompt, return_tensors="pt").to(device)
             total_toks = len(llm_data['input_ids'].flatten())
-            if FLAGS.print_token_data:
-                logging.info(f"Total tokens: {total_toks}")
-                # To print token number vs token
-                gnn_tokens = []
-                for tokid, token in enumerate(llm_data["input_ids"].flatten()):
+            logging.info(f"Total tokens: {total_toks}")
+            # To print token number vs token
+            gnn_tokens = []
+            for tokid, token in enumerate(llm_data["input_ids"].flatten()):
+                if FLAGS.print_token_data:
                     print(f"{tokid} : {llm_tokenizer.decode(token)}")
-                    if llm_tokenizer.decode(token) == "<GNN>":
-                        gnn_tokens.append(tokid)
+                if llm_tokenizer.decode(token) == "<GNN>":
+                    gnn_tokens.append(tokid)
                 
-                # get the min and max token ids
-                gnn_tokens = (min(gnn_tokens), max(gnn_tokens))
-
+            print(gnn_tokens)
+            # get the min and max token ids
+            gnn_tokens = (min(gnn_tokens), max(gnn_tokens))
+            print(gnn_tokens)
             if FLAGS.return_attentions:
                 outputs = model(
                     gnn_data, llm_data, return_attentions=True, id=str(i)
@@ -292,11 +368,21 @@ def main(_):
                 # remove batch dimension
                 attn_weights = [layer.squeeze(0) for layer in attn_weights]
                 # stack and shift to cpu
-                attn_weights = torch.stack(attn_weights).cpu().detach().numpy()
+                attn_weights = torch.stack(attn_weights)
                 print(attn_weights.shape)
                 
-                for j in range(total_toks):
-                    compute_attention_scores(attn_weights, j, output_dir=f"../logs_and_plots/plots/token_attns/{FLAGS.dataset.lower()}", gnn_tokens=gnn_tokens)
+                # get_avg_attention(attn_weights, gnn_tokens)
+                
+                # for j in range(len(outputs.attentions)):
+                #     plot_attention_layer(outputs.attentions[j].cpu().detach().numpy(), save_path=f"../logs_and_plots/plots/layer_attns/{FLAGS.dataset.lower()}", layer_name=f"layer_{j}")
+                
+                mean_attns = {}
+                for j in range(gnn_tokens[0], gnn_tokens[1]+1):
+                    attn_info = compute_attention_scores(attn_weights, j, output_dir=f"../logs_and_plots/plots/token_attns/{FLAGS.dataset.lower()}", gnn_tokens=gnn_tokens)
+                    mean_attns[j - gnn_tokens[0]] = attn_info
+                
+                with open(f"../logs_and_plots/logs/mean_attns_graph_tokens_{FLAGS.llm}_{FLAGS.dataset.lower()}.json", 'w') as f:
+                    json.dump(mean_attns, f, indent=4)
                 
             else:
                 outputs = model(gnn_data, llm_data, id=str(i))

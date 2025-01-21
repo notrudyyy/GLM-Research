@@ -63,6 +63,9 @@ def plot_attention_layer(attn_matrix, layer_name="Layer", save_path=None):
     assert len(attn_matrix.shape) == 4, "Expected attn_matrix shape: (num_samples, num_heads, seq_len, seq_len)"
     num_samples, num_heads, seq_len, _ = attn_matrix.shape
     assert seq_len == attn_matrix.shape[3], "Last two dimensions must be square (seq_len, seq_len)"
+    
+    if save_path:
+        save_path = os.path.join(save_path, layer_name)
 
     # Create plots
     for sample_idx in range(num_samples):
@@ -83,7 +86,7 @@ def plot_attention_layer(attn_matrix, layer_name="Layer", save_path=None):
 
             if save_path:
                 os.makedirs(save_path, exist_ok=True)
-                plot_filename = f"{save_path}_sample{sample_idx}_head{head_idx}.png"
+                plot_filename = f"{save_path}/sample{sample_idx}_head{head_idx}.png"
                 plt.savefig(plot_filename, dpi=300)
             else:
                 plt.show()
@@ -258,6 +261,8 @@ def plot_tokenwise_averages(attentions, gnn_token_idxs, text_token_idxs):
                 bbox_inches='tight', 
                 dpi=300)
     plt.close()
+
+
 
 # To plot each head for each of the 6
 # def plot_tokenwise_averages(attentions, gnn_token_idxs, text_token_idxs):
