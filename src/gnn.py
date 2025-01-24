@@ -11,7 +11,34 @@ class GNN(torch.nn.Module):
         
         self.fc = torch.nn.Linear(hidden_dim * num_heads, output_dim)
 
-    def forward(self, data):
+    def forward(self, data, return_attentions=False):
+        attention_weights = []
+        if return_attentions:
+            x, edge_index, edge_attr, batch = (
+                data.x,
+                data.edge_index,
+                data.edge_attr,
+                data.batch,
+            )
+            x, att = self.conv1(
+                x, edge_index, edge_attr=edge_attr, return_attention_weights=True
+            )
+            attention_weights.append(att)
+            x = F.gelu(x)
+            x, att = self.conv2(
+                x, edge_index, edge_attr=edge_attr, return_attention_weights=True
+            )
+            attention_weights.append(att)
+            x = F.gelu(x)
+            x, att = self.conv3(
+                x, edge_index, edge_attr=edge_attr, return_attention_weights=True
+            )
+            attention_weights.append(att)
+            x = F.gelu(x)
+            x = global_mean_pool(x, batch)
+            
+            return x, attention_weights
+
         x, edge_index, batch = data.x, data.edge_index, data.batch
         x = self.conv1(x, edge_index, edge_attr=data.edge_attr)
         x = F.gelu(x)

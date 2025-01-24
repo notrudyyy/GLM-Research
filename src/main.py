@@ -175,14 +175,24 @@ def main(_):
     gnn_tokens_list_pos = []
     gnn_tokens_list_neg = []
     
+    mean_gnn_token_attns = {}
+    
     for i, gnn_data in enumerate(test_loader):
-
+        mean_gnn_token_attns[i] = {}
         if i == FLAGS.num_test_samples:
             break
 
         gnn_data = gnn_data.to(device)
         gnn_data.x = gnn_data.x.float()
         logging.debug(f"Class label: {gnn_data.y}")
+        
+        _, gnn_attn = gnn_model(gnn_data, return_attentions=True)
+        
+        logging.info(f"Num GNN Attention layers: {len(gnn_attn)}")
+        logging.info(f"GNN Attention shape: {gnn_attn[0].shape}")
+        
+        exit()
+        
         attn_array, gnn_tokens = attn_utils.get_attention_statistics(
             model, gnn_data, llm_prompt, llm_tokenizer, device
         )
@@ -193,10 +203,18 @@ def main(_):
         else:
             attn_array_list_neg.append(attn_array)
             gnn_tokens_list_neg.append(gnn_tokens)
+            
         
         attn_array_list.append(attn_array)
         gnn_tokens_list.append(gnn_tokens)
-    
+        
+        # create a list of numbers from gnn_tokens[0] to gnn_tokens[1], which are the min and max indices of the tokens
+        list_of_gnn_tokens = list(range(gnn_tokens[0], gnn_tokens[1]))
+        logging.debug(f"Tokens: {list_of_gnn_tokens}")
+        
+        mean_gnn_attention_per_token = attn_utils.get_mean_attention_for_tokens(attn_array, list_of_gnn_tokens)
+        mean_gnn_token_attns[i] = mean_gnn_attention_per_token
+           
     plot_multi_sample_stats(attn_array_list, gnn_tokens_list, FLAGS.dataset)
     plot_multi_sample_stats(attn_array_list_pos, gnn_tokens_list_pos, f"{FLAGS.dataset}_positive")
     plot_multi_sample_stats(attn_array_list_neg, gnn_tokens_list_neg, f"{FLAGS.dataset}_negative")

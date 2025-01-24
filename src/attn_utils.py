@@ -215,6 +215,10 @@ class AttentionUtils:
         self.logging.debug(f"Final average attention weight: {attn_avg_over_gnn}")
         
         return attn_avg_over_gnn
+    
+    def get_gnn_attentions(self, gnn_model, gnn_data):
+        out, attn_weights = gnn_model(gnn_data, return_attentions=True)
+        pass
 
     def get_attention_statistics(
         self, model, gnn_data, llm_prompt, llm_tokenizer, device
@@ -253,3 +257,17 @@ class AttentionUtils:
         # plot_attention_per_token(attn_array, "attention_histogram.png", gnn_tokens)
         
         return attn_array, gnn_tokens
+    
+    def get_mean_attention_for_tokens(self, attn_array, token_list):
+        """
+        Calculate the mean attention received by a list of tokens
+
+        Args:
+            attn_array (numpy.ndarray): Attention histogram of shape (num_layers, num_tokens)
+            token_list (list): List of token ids
+            
+        Returns:
+            numpy.ndarray: Mean attention received by the tokens of shape (num_tokens, )
+        """
+        
+        return attn_array[:, token_list].mean(axis=1)
