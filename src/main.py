@@ -21,7 +21,7 @@ from transformers import PreTrainedModel, AutoModelForCausalLM, AutoTokenizer
 
 from gnn import GNN
 from glm import GLM
-from data import load_dataset, split_dataset, get_loaders
+from data.loading import load_dataset, split_dataset, get_loaders
 from evaluation import evaluate_glm, evaluate_gnn
 from attn_utils import AttentionUtils, plot_multi_sample_stats
 

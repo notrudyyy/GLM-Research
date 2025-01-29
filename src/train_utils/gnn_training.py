@@ -1,0 +1,63 @@
+import os
+from absl import logging
+from sklearn.metrics import roc_auc_score
+import torch.nn.functional as F
+import torch
+
+
+def _one_step_train(model, train_loader, optimizer, device):
+    model.train()
+    total_loss = 0
+    for batch_idx, data in enumerate(train_loader):
+        data = data.to(device)
+        # convert x to float
+        data.x = data.x.float()
+        optimizer.zero_grad()
+        out = model(data)
+        # Check for batch size mismatch
+        if out.shape[0] != data.y.shape[0]:
+            print(f"Batch mismatch at batch {batch_idx}:")
+            print(f"Output shape: {out.shape}, Target shape: {data.y.shape}")
+            print(f"Data: {data}")
+            break  # Stop training to debug further
+        loss = F.cross_entropy(out, data.y.squeeze().long())
+        loss.backward()
+        optimizer.step()
+        total_loss += loss.item()
+    return total_loss / len(train_loader)
+
+
+def evaluate_gnn(model, loader, device):
+    model.eval()
+    labels = []
+    preds = []
+    with torch.no_grad():
+        for data in loader:
+            data = data.to(device)
+            data.x = data.x.float()
+            out = model(data)
+            pred = out.argmax(dim=1)
+            labels.append(data.y.squeeze().cpu())
+            preds.append(pred.cpu())
+
+    labels = torch.cat(labels, dim=0)
+    preds = torch.cat(preds, dim=0)
+
+    roc_auc = roc_auc_score(labels, preds)
+    return roc_auc
+
+
+def train_gnn(model, train_loader, val_loader, optimizer, device, FLAGS):   
+    for epoch in range(1, FLAGS.num_epochs + 1):
+        loss = _one_step_train(model, train_loader, optimizer, device)
+        if epoch % 10 == 0:
+            val_acc = evaluate_gnn(model, val_loader, device)
+            logging.info(
+                f"Epoch {epoch:02d}: Loss = {loss:.4f}, Validation AUC = {val_acc:.4f}"
+            )
+            if val_acc > best_val_auc:
+                best_val_auc = val_acc
+                logging.info(f"Best validation AUC so far. Saving model...")
+                # save the model
+                os.makedirs("saved_models", exist_ok=True)
+                torch.save(model.state_dict(), f"saved_models/gnn_{FLAGS.dataset}.pth")

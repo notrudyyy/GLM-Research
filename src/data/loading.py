@@ -1,3 +1,4 @@
+import json
 import torch
 from torch_geometric.datasets import MoleculeNet
 from torch_geometric.loader import DataLoader
@@ -9,6 +10,10 @@ def load_dataset(name, root):
     )
     
     return dataset
+
+def load_question_dataset():
+    with open("data/questions.json", "r") as f:
+        return json.load(f)
 
 def split_dataset(dataset, val_ratio=0.1, test_ratio=0.1):
     # split the dataset into train, val, test
