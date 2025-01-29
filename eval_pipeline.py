@@ -27,7 +27,7 @@ def main(_):
     # run train and then run evaluation for each seed
     flag_list = FLAGS.get_flags_for_module(__name__)
     
-    for seed in range(FLAGS.start_seed, FLAGS.end_seed):
+    for seed in range(FLAGS.start_seed, FLAGS.end_seed+1):
         train_cmd = f"python training.py --seed {seed}"
         test_cmd = f"python testing.py --seed {seed}"
         for flag in flag_list:
