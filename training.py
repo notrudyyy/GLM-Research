@@ -36,6 +36,7 @@ flags.DEFINE_integer("num_epochs", 30, "Number of training epochs.")
 flags.DEFINE_bool("use_cuda", True, "Use GPU if available.")
 flags.DEFINE_bool("save_model", True, "Set false to only do testing.")
 flags.DEFINE_integer("seed", 0, "Seed for reproducibility.")
+flags.DEFINE_string("save_dir", "saved_models", "Directory to save models.")
 
 
 def run_gnn(dataset, train_loader, val_loader, test_loader, device, FLAGS):
@@ -53,7 +54,7 @@ def run_gnn(dataset, train_loader, val_loader, test_loader, device, FLAGS):
     train_gnn(gnn_model, train_loader, val_loader, optimizer, device, FLAGS)
     logging.info("Training complete.")
     # load the best model
-    gnn_model.load_state_dict(torch.load(f"saved_models/gnn_{FLAGS.dataset}.pth"))
+    gnn_model.load_state_dict(torch.load(f"{FLAGS.save_dir}/{FLAGS.dataset.lower()}/gnn_{FLAGS.seed}.pth"))
     # evaluate the model
     test_acc = evaluate_gnn(gnn_model, test_loader, device)
     logging.info(f"Final Test AUC: {test_acc:.4f}")
@@ -68,7 +69,7 @@ def run_glm(dataset, train_loader, val_loader, test_loader, device, FLAGS):
         output_dim=2,
     ).to(device)
     try:
-        gnn_model.load_state_dict(torch.load(f"saved_models/gnn_{FLAGS.dataset}.pth"))
+        gnn_model.load_state_dict(torch.load(f"{FLAGS.save_dir}/{FLAGS.dataset.lower()}/gnn_{FLAGS.seed}.pth"))
     except FileNotFoundError:
         logging.error("GNN model not found. Please train the GNN model first.")
         return
@@ -107,7 +108,7 @@ def run_glm(dataset, train_loader, val_loader, test_loader, device, FLAGS):
     # evaluate the model
     model.projector.load_state_dict(
         torch.load(
-            f"saved_models/{os.path.basename(FLAGS.llm)}_projector_pernode_nospace_{FLAGS.dataset.lower()}.pth"
+            f"{FLAGS.save_dir}/{FLAGS.dataset.lower()}/{os.path.basename(FLAGS.llm)}_projector_{FLAGS.seed}.pth"
         )
     )
     test_acc = evaluate_glm(model, test_loader, llm_prompt, llm_tokenizer, device)

@@ -59,5 +59,5 @@ def train_gnn(model, train_loader, val_loader, optimizer, device, FLAGS):
                 best_val_auc = val_acc
                 logging.info(f"Best validation AUC so far. Saving model...")
                 # save the model
-                os.makedirs("saved_models", exist_ok=True)
-                torch.save(model.state_dict(), f"saved_models/gnn_{FLAGS.dataset}.pth")
+                os.makedirs(f"{FLAGS.save_dir}/{FLAGS.dataset.lower()}", exist_ok=True)
+                torch.save(model.state_dict(), f"{FLAGS.save_dir}/{FLAGS.dataset.lower()}/gnn_{FLAGS.seed}.pth")

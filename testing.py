@@ -29,12 +29,16 @@ flags.DEFINE_string("dataset", "BACE", "Name of the dataset to use.")
 flags.DEFINE_string(
     "dataset_root", f"/scratch/akshit.sinha/", "Root directory for the dataset."
 )
+flags.DEFINE_string("warmstart", f"", "Continues the training with earlier chkpt.")
 flags.DEFINE_integer("hidden_dim", 128, "Hidden dimension of the GNN model.")
 flags.DEFINE_float("learning_rate", 1e-3, "Learning rate for the optimizer.")
 flags.DEFINE_integer("batch_size", 1, "Batch size for training and evaluation.")
+flags.DEFINE_integer("num_epochs", 30, "Number of training epochs.")
 flags.DEFINE_bool("use_cuda", True, "Use GPU if available.")
-flags.DEFINE_integer("seed", 0, "Seed for reproducibility.")
-flags.DEFINE_string("log_dir", "logs", "Directory to testing logs.")
+flags.DEFINE_bool("save_model", True, "Set false to only do testing.")
+flags.DEFINE_integer("start_seed", 0, "Start seed for reproducibility.")
+flags.DEFINE_integer("end_seed", 1, "End seed for reproducibility.")
+flags.DEFINE_string("save_dir", "saved_models", "Directory to save models.")
 
 
 def run_gnn(dataset, test_loader, device, FLAGS, logger: Logger):
@@ -49,7 +53,9 @@ def run_gnn(dataset, test_loader, device, FLAGS, logger: Logger):
         FLAGS.batch_size > 1
     ), "Please select a batch size greater than 1 for GNN usage."
     # load the best model
-    gnn_model.load_state_dict(torch.load(f"saved_models/gnn_{FLAGS.dataset}.pth"))
+    gnn_model.load_state_dict(
+        torch.load(f"{FLAGS.save_dir}/{FLAGS.dataset.lower()}/gnn_{FLAGS.seed}.pth")
+    )
     # evaluate the model
     test_acc = evaluate_gnn(gnn_model, test_loader, device)
     logging.info(f"Final Test AUC: {test_acc:.4f}")
@@ -65,7 +71,9 @@ def run_glm(dataset, test_loader, device, FLAGS, logger: Logger):
         output_dim=2,
     ).to(device)
     try:
-        gnn_model.load_state_dict(torch.load(f"saved_models/gnn_{FLAGS.dataset}.pth"))
+        gnn_model.load_state_dict(
+            torch.load(f"{FLAGS.save_dir}/{FLAGS.dataset.lower()}/gnn_{FLAGS.seed}.pth")
+        )
     except FileNotFoundError:
         logging.error("GNN model not found. Please train the GNN model first.")
         return
@@ -88,7 +96,7 @@ def run_glm(dataset, test_loader, device, FLAGS, logger: Logger):
     # evaluate the model
     model.projector.load_state_dict(
         torch.load(
-            f"../saved_models/{os.path.basename(FLAGS.llm)}_projector_pernode_nospace_{FLAGS.dataset.lower()}.pth"
+            f"{FLAGS.save_dir}/{FLAGS.dataset.lower()}/{os.path.basename(FLAGS.llm)}_projector_{FLAGS.seed}.pth"
         )
     )
     test_acc = evaluate_glm(model, test_loader, llm_prompt, llm_tokenizer, device)

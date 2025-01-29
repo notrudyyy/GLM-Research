@@ -126,7 +126,9 @@ def train_glm(
     logging.info("Starting training...")
     best_val_auc = 0
     for epoch in range(1, FLAGS.num_epochs + 1):
-        loss = _one_step_train(model, train_loader, llm_prompt, llm_tokenizer, optimizer, device)
+        loss = _one_step_train(
+            model, train_loader, llm_prompt, llm_tokenizer, optimizer, device
+        )
         if epoch % 1 == 0:
             val_acc = evaluate_glm(model, val_loader, llm_prompt, llm_tokenizer, device)
             logging.info(
@@ -136,8 +138,8 @@ def train_glm(
                 best_val_auc = val_acc
                 logging.info(f"Best validation AUC so far. Saving model...")
                 # save the model
-                os.makedirs("saved_models", exist_ok=True)
+                os.makedirs(f"{FLAGS.save_dir}/{FLAGS.dataset.lower()}", exist_ok=True)
                 torch.save(
                     model.projector.state_dict(),
-                    f"saved_models/{os.path.basename(FLAGS.llm)}_projector_pernode_nospace_{FLAGS.dataset.lower()}.pth",
+                    f"{FLAGS.save_dir}/{FLAGS.dataset.lower()}/{os.path.basename(FLAGS.llm)}_projector_{FLAGS.seed}.pth",
                 )
