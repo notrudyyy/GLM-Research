@@ -47,7 +47,8 @@ def evaluate_gnn(model, loader, device):
     return roc_auc
 
 
-def train_gnn(model, train_loader, val_loader, optimizer, device, FLAGS):   
+def train_gnn(model, train_loader, val_loader, optimizer, device, FLAGS):
+    best_val_auc = 0.0
     for epoch in range(1, FLAGS.num_epochs + 1):
         loss = _one_step_train(model, train_loader, optimizer, device)
         if epoch % 10 == 0:
