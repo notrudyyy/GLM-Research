@@ -5,7 +5,7 @@ from absl import app, flags, logging
 from tqdm import tqdm
 
 
-from models.llm import load_llm
+from src.models.llm import load_llm
 from src.data.loading import (
     get_loaders,
     load_dataset,
