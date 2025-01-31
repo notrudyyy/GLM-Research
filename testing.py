@@ -1,4 +1,5 @@
 import os
+import time
 import torch
 from torch_geometric import seed_everything
 from absl import app, flags, logging
@@ -39,6 +40,7 @@ flags.DEFINE_bool("save_model", True, "Set false to only do testing.")
 flags.DEFINE_integer("seed", 0, "Seed for reproducibility.")
 flags.DEFINE_string("save_dir", "saved_models", "Directory to save models.")
 flags.DEFINE_string("verbose", "info", "Verbosity of logging.")
+flags.DEFINE_string("log_name", str(time.time()), "Log file name.")
 
 def run_gnn(dataset, test_loader, device, FLAGS, logger: Logger):
     # Load the GNN
