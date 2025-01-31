@@ -1,6 +1,6 @@
 import torch
 
-from glm import GNN
+from .gnn import GNN
 from transformers import PreTrainedModel
 
 class GLM(torch.nn.Module):
