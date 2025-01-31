@@ -39,7 +39,7 @@ flags.DEFINE_bool("save_model", True, "Set false to only do testing.")
 flags.DEFINE_integer("start_seed", 0, "Start seed for reproducibility.")
 flags.DEFINE_integer("end_seed", 1, "End seed for reproducibility.")
 flags.DEFINE_string("save_dir", "saved_models", "Directory to save models.")
-
+flags.DEFINE_string("verbose", "info", "Verbosity of logging.")
 
 def run_gnn(dataset, test_loader, device, FLAGS, logger: Logger):
     # Load the GNN

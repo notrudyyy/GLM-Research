@@ -37,7 +37,7 @@ flags.DEFINE_bool("use_cuda", True, "Use GPU if available.")
 flags.DEFINE_bool("save_model", True, "Set false to only do testing.")
 flags.DEFINE_integer("seed", 0, "Seed for reproducibility.")
 flags.DEFINE_string("save_dir", "saved_models", "Directory to save models.")
-
+flags.DEFINE_string("verbose", "info", "Verbosity of logging.")
 
 def run_gnn(dataset, train_loader, val_loader, test_loader, device, FLAGS):
     # Load the GNN
