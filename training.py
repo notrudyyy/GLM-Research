@@ -70,7 +70,7 @@ def run_glm(dataset, train_loader, val_loader, test_loader, device, FLAGS):
     gnn_model = GNN(
         input_dim=dataset.num_node_features,
         hidden_dim=FLAGS.hidden_dim,
-        output_dim=
+        output_dim=2,
         task_level=set_task_level(FLAGS.dataset),
     ).to(device)
     try:
