@@ -5,3 +5,5 @@ __pycache__/
 logs_and_plots/
 
 plts/
+
+logs/

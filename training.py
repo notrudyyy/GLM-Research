@@ -16,11 +16,12 @@ from src.models.gnn import GNN
 from src.models.glm import GLM
 from src.train_utils.gnn_training import train_gnn, evaluate_gnn
 from src.train_utils.glm_training import train_glm, evaluate_glm
+from src.utils import set_random_seed, set_task_level
 
 # Define command-line flags
 FLAGS = flags.FLAGS
 flags.DEFINE_string("llm", "meta-llama/Llama-2-7b-chat-hf", "LLM to use.")
-flags.DEFINE_string("model", "GLM", "Model to train.")
+flags.DEFINE_enum("model", "GLM", ["GNN", "GLM"], "Model to train.")
 flags.DEFINE_string(
     "hfcache", "/scratch/akshit.sinha/hfcache", "Cache directory for HuggingFace."
 )
@@ -38,6 +39,9 @@ flags.DEFINE_bool("save_model", True, "Set false to only do testing.")
 flags.DEFINE_integer("seed", 0, "Seed for reproducibility.")
 flags.DEFINE_string("save_dir", "saved_models", "Directory to save models.")
 flags.DEFINE_string("verbose", "info", "Verbosity of logging.")
+
+flags.DEFINE_float("val_ratio", 0.1, "Validation ratio.")
+flags.DEFINE_float("test_ratio", 0.1, "Test ratio.")
 
 def run_gnn(dataset, train_loader, val_loader, test_loader, device, FLAGS):
     # Load the GNN
@@ -66,7 +70,8 @@ def run_glm(dataset, train_loader, val_loader, test_loader, device, FLAGS):
     gnn_model = GNN(
         input_dim=dataset.num_node_features,
         hidden_dim=FLAGS.hidden_dim,
-        output_dim=2,
+        output_dim=
+        task_level=set_task_level(FLAGS.dataset),
     ).to(device)
     try:
         gnn_model.load_state_dict(torch.load(f"{FLAGS.save_dir}/{FLAGS.dataset.lower()}/gnn_{FLAGS.seed}.pth"))
@@ -118,6 +123,7 @@ def run_glm(dataset, train_loader, val_loader, test_loader, device, FLAGS):
 # Main function
 def main(_):
     # seed
+    # set_random_seed(FLAGS.seed)
     seed_everything(FLAGS.seed)
     logging.set_verbosity(FLAGS.verbose)
     os.environ["HF_HOME"] = FLAGS.hfcache
@@ -128,7 +134,7 @@ def main(_):
 
     # Dataset splits
     logging.info("Splitting dataset...")
-    train_dataset, val_dataset, test_dataset = split_dataset(dataset)
+    train_dataset, val_dataset, test_dataset = split_dataset(dataset, val_ratio=FLAGS.val_ratio, test_ratio=FLAGS.test_ratio)
 
     # Dataset info
     logging.info(f"Dataset: {FLAGS.dataset}")

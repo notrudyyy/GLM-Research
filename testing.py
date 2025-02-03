@@ -40,7 +40,11 @@ flags.DEFINE_bool("save_model", True, "Set false to only do testing.")
 flags.DEFINE_integer("seed", 0, "Seed for reproducibility.")
 flags.DEFINE_string("save_dir", "saved_models", "Directory to save models.")
 flags.DEFINE_string("verbose", "info", "Verbosity of logging.")
-flags.DEFINE_string("log_name", str(time.time()), "Log file name.")
+flags.DEFINE_string("log_name", 'default', "Log file name.")
+
+flags.DEFINE_float("val_ratio", 0.1, "Validation ratio.")
+flags.DEFINE_float("test_ratio", 0.1, "Test ratio.")
+
 
 def run_gnn(dataset, test_loader, device, FLAGS, logger: Logger):
     # Load the GNN
@@ -122,8 +126,7 @@ def main(_):
 
     # Dataset splits
     logging.info("Splitting dataset...")
-    train_dataset, val_dataset, test_dataset = split_dataset(dataset)
-
+    train_dataset, val_dataset, test_dataset = split_dataset(dataset, val_ratio=FLAGS.val_ratio, test_ratio=FLAGS.test_ratio)
     # Dataset info
     logging.info(f"Dataset: {FLAGS.dataset}")
     # logging.info(f"Number of training samples: {len(train_dataset)}")

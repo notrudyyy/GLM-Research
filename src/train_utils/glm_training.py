@@ -130,7 +130,7 @@ def train_glm(
             model, train_loader, llm_prompt, llm_tokenizer, optimizer, device
         )
         if epoch % 1 == 0:
-            val_acc = evaluate_glm(model, val_loader, llm_prompt, llm_tokenizer, device)
+            val_acc = evaluate_glm(model, val_loader, llm_prompt, llm_tokenizer, device, FLAGS.llm)
             logging.info(
                 f"Epoch {epoch:02d}: Loss = {loss:.4f}, Validation AUC = {val_acc:.4f}"
             )

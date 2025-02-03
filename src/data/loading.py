@@ -1,18 +1,23 @@
 import json
 import torch
-from torch_geometric.datasets import MoleculeNet
+from torch_geometric.datasets import MoleculeNet, Planetoid
 from torch_geometric.loader import DataLoader
 import os
 
 def load_dataset(name, root):
-    dataset = MoleculeNet(
-        root=os.path.join(root, name), name=name
-    )
+    if name in ["BACE", "BBBP", "ClinTox", "HIV", "SIDER", "Tox21", "ToxCast"]:
+        dataset = MoleculeNet(
+            root=os.path.join(root, name), name=name
+        )
+    elif name in ['Cora', 'CiteSeer', 'PubMed']:
+        dataset = Planetoid(root=os.path.join(root, name), name=name)
+    else:
+        raise ValueError(f"Dataset {name} not found.")
     
     return dataset
 
 def load_question_dataset():
-    with open("data/questions.json", "r") as f:
+    with open("src/data/questions.json", "r") as f:
         return json.load(f)
 
 def split_dataset(dataset, val_ratio=0.1, test_ratio=0.1):
