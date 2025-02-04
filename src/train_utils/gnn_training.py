@@ -1,8 +1,9 @@
 import os
 from absl import logging
-from sklearn.metrics import roc_auc_score
 import torch.nn.functional as F
 import torch
+
+from src.train_utils.criteria import eval_criteria
 
 
 def _one_step_train(model, train_loader, optimizer, device):
@@ -43,22 +44,22 @@ def evaluate_gnn(model, loader, device):
     labels = torch.cat(labels, dim=0)
     preds = torch.cat(preds, dim=0)
 
-    roc_auc = roc_auc_score(labels, preds)
-    return roc_auc
+    score = eval_criteria(labels, preds)
+    return score
 
 
 def train_gnn(model, train_loader, val_loader, optimizer, device, FLAGS):
-    best_val_auc = 0.0
+    best_val_score = 0.0
     for epoch in range(1, FLAGS.num_epochs + 1):
         loss = _one_step_train(model, train_loader, optimizer, device)
         if epoch % 10 == 0:
-            val_acc = evaluate_gnn(model, val_loader, device)
+            val_score = evaluate_gnn(model, val_loader, device)
             logging.info(
-                f"Epoch {epoch:02d}: Loss = {loss:.4f}, Validation AUC = {val_acc:.4f}"
+                f"Epoch {epoch:02d}: Loss = {loss:.4f}, {val_score['metric']} = {val_score['score']:.4f}"
             )
-            if val_acc > best_val_auc:
-                best_val_auc = val_acc
-                logging.info(f"Best validation AUC so far. Saving model...")
+            if val_score['score'] > best_val_score:
+                best_val_score = val_score['score']
+                logging.info(f"Best {val_score['metric']} so far. Saving model...")
                 # save the model
                 os.makedirs(f"{FLAGS.save_dir}/{FLAGS.dataset.lower()}", exist_ok=True)
                 torch.save(model.state_dict(), f"{FLAGS.save_dir}/{FLAGS.dataset.lower()}/gnn_{FLAGS.seed}.pth")

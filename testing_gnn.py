@@ -11,7 +11,15 @@ from src.flags import *
 
 FLAGS = flags.FLAGS
 
+def check_validity():
+    if FLAGS.model != "GNN":
+        logging.warning("Model not supported. Switching to GNN.")
+        FLAGS.model = "GNN"
+    
+
 def main(_):
+    check_validity()
+    
     # seed
     seed_everything(FLAGS.seed)
     logging.set_verbosity(FLAGS.verbose)
@@ -27,19 +35,6 @@ def main(_):
     # Dataset splits
     logging.info("Splitting dataset...")
     train_dataset, val_dataset, test_dataset = split_dataset(dataset, val_ratio=FLAGS.val_ratio, test_ratio=FLAGS.test_ratio)
-    # Dataset info
-    logging.info(f"Dataset: {FLAGS.dataset}")
-    # logging.info(f"Number of training samples: {len(train_dataset)}")
-    # logging.info(f"Number of validation samples: {len(val_dataset)}")
-    logging.info(f"Number of test samples: {len(test_dataset)}")
-
-    logging.info(f"Using model: {FLAGS.model}")
-
-    # example of dataset
-    logging.debug(train_dataset[0])
-    logging.debug(train_dataset[0].x.dtype)
-    logging.debug(train_dataset[0].edge_index.dtype)
-    logging.debug(train_dataset[0].y.dtype)
 
     # Data loaders
     logging.info("Creating data loaders...")
@@ -58,7 +53,7 @@ def main(_):
     gnn_model = GNN(
         input_dim=dataset.num_node_features,
         hidden_dim=FLAGS.hidden_dim,
-        output_dim=2,
+        output_dim=dataset.num_classes,
     ).to(device)
     assert (
         FLAGS.batch_size > 1
@@ -68,9 +63,9 @@ def main(_):
         torch.load(f"{FLAGS.save_dir}/{FLAGS.dataset.lower()}/gnn_{FLAGS.seed}.pth")
     )
     # evaluate the model
-    test_acc = evaluate_gnn(gnn_model, test_loader, device)
-    logging.info(f"Final Test AUC: {test_acc:.4f}")
-    test_logger.log_result(FLAGS.seed, "gnn", FLAGS.llm, {"test_auc": test_acc})
+    test_score = evaluate_gnn(gnn_model, test_loader, device)
+    logging.info(f"Final {test_score['metric']}: {test_score['score']}")
+    test_logger.log_result(FLAGS.seed, "gnn", FLAGS.llm, {test_score['metric']: test_score['score']})
     
 if __name__ == "__main__":
     app.run(main)

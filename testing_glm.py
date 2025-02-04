@@ -11,7 +11,14 @@ from src.flags import *
 
 FLAGS = flags.FLAGS
 
+def check_validity():
+    if FLAGS.model != "GLM":
+        logging.warning("Model not supported. Switching to GLM.")
+        FLAGS.model = "GLM"
+
 def main(_):
+    check_validity()
+    
     # seed
     seed_everything(FLAGS.seed)
     logging.set_verbosity(FLAGS.verbose)
@@ -27,19 +34,9 @@ def main(_):
     # Dataset splits
     logging.info("Splitting dataset...")
     train_dataset, val_dataset, test_dataset = split_dataset(dataset, val_ratio=FLAGS.val_ratio, test_ratio=FLAGS.test_ratio)
-    # Dataset info
-    logging.info(f"Dataset: {FLAGS.dataset}")
-    # logging.info(f"Number of training samples: {len(train_dataset)}")
-    # logging.info(f"Number of validation samples: {len(val_dataset)}")
-    logging.info(f"Number of test samples: {len(test_dataset)}")
 
     logging.info(f"Using model: {FLAGS.model}")
 
-    # example of dataset
-    logging.debug(train_dataset[0])
-    logging.debug(train_dataset[0].x.dtype)
-    logging.debug(train_dataset[0].edge_index.dtype)
-    logging.debug(train_dataset[0].y.dtype)
 
     # Data loaders
     logging.info("Creating data loaders...")
@@ -58,7 +55,7 @@ def main(_):
     gnn_model = GNN(
         input_dim=dataset.num_node_features,
         hidden_dim=FLAGS.hidden_dim,
-        output_dim=2,
+        output_dim=dataset.num_classes,
     ).to(device)
     try:
         gnn_model.load_state_dict(
@@ -94,7 +91,7 @@ def main(_):
         logging.error("GLM model not found. Please train the GLM model first.")
         return
     
-    test_acc = evaluate_glm(model, test_loader, llm_prompt, llm_tokenizer, device)
-    logging.info(f"Final Test AUC: {test_acc:.4f}")
+    test_score = evaluate_glm(model, test_loader, llm_prompt, llm_tokenizer, device)
+    logging.info(f"Final {test_score['metric']}: {test_score['score']}")
 
-    test_logger.log_result(FLAGS.seed, "glm", FLAGS.llm, {"test_auc": test_acc})
+    test_logger.log_result(FLAGS.seed, "glm", FLAGS.llm, {test_score['metric']: test_score['score']})

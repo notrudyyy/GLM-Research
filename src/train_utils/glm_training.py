@@ -1,9 +1,10 @@
 import gc
 import os
-from sklearn.metrics import roc_auc_score
 import torch
 from tqdm import tqdm
 from absl import logging
+
+from src.train_utils.criteria import eval_criteria
 
 
 def _one_step_train(
@@ -108,8 +109,8 @@ def evaluate_glm(model, gnn_eval_loader, llm_prompt, llm_tokenizer, device, llm_
             gc.collect()
             torch.cuda.empty_cache()
 
-    roc_auc = roc_auc_score(labels, preds)
-    return roc_auc
+    score = eval_criteria(labels, preds) 
+    return score
 
 
 def train_glm(
@@ -124,19 +125,19 @@ def train_glm(
 ):
     # Training loop
     logging.info("Starting training...")
-    best_val_auc = 0
+    best_val_score = 0.0
     for epoch in range(1, FLAGS.num_epochs + 1):
         loss = _one_step_train(
             model, train_loader, llm_prompt, llm_tokenizer, optimizer, device
         )
         if epoch % 1 == 0:
-            val_acc = evaluate_glm(model, val_loader, llm_prompt, llm_tokenizer, device, FLAGS.llm)
+            val_score = evaluate_glm(model, val_loader, llm_prompt, llm_tokenizer, device, FLAGS.llm)
             logging.info(
-                f"Epoch {epoch:02d}: Loss = {loss:.4f}, Validation AUC = {val_acc:.4f}"
+                f"Epoch {epoch:02d}: Loss = {loss:.4f}, {val_score['metric']} = {val_score:.4f}"
             )
-            if val_acc > best_val_auc:
-                best_val_auc = val_acc
-                logging.info(f"Best validation AUC so far. Saving model...")
+            if val_score['score'] > best_val_score:
+                best_val_score = val_score['score']
+                logging.info(f"Best {val_score['metric']} so far. Saving model...")
                 # save the model
                 os.makedirs(f"{FLAGS.save_dir}/{FLAGS.dataset.lower()}", exist_ok=True)
                 torch.save(
