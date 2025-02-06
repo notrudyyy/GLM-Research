@@ -27,8 +27,8 @@ def load_dataset(name, root):
     
     return dataset
 
-def load_question_dataset():
-    with open("src/data/questions.json", "r") as f:
+def load_prompt_dataset():
+    with open("src/data/prompts.json", "r") as f:
         return json.load(f)
 
 def _split_node_classification_dataset(dataset, val_ratio=0.1, test_ratio=0.1):

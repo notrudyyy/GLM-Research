@@ -1,15 +1,108 @@
 import gc
 import os
+import copy
 import torch
+
 from tqdm import tqdm
 from absl import logging
+from typing import Callable, Literal
+from transformers import AutoTokenizer
+from torch_geometric.data import Data
 
+from src.data.datasets import MOLECULE_NET_DATASETS, NODE_CLASSIFICATION_DATASETS
 from src.train_utils.criteria import eval_criteria
 
+class GLMProcessor:
+    def __init__(
+        self,
+        gnn: Callable[[Data], tuple[list[int], list[torch.Tensor], list[int]]],
+        dataset: str,
+        prompt_template: str,
+        tokenizer: AutoTokenizer,
+        device: torch.device,
+        dataset_root: str,
+    ):
+        self.gnn = gnn
+        self.prompt_template = prompt_template
+        self.tokenizer = tokenizer
+        self.device = device
+
+        if dataset in MOLECULE_NET_DATASETS:
+            dataset_utils = MOLECULE_NET_DATASETS[dataset]
+        elif dataset in NODE_CLASSIFICATION_DATASETS:
+            dataset_utils = NODE_CLASSIFICATION_DATASETS[dataset]
+        else:
+            raise ValueError
+
+        string_toks = self.tokenizer(
+            dataset_utils["strings"],
+            add_special_tokens=False,
+        )["input_ids"]
+
+        self.label_toks = self.tokenizer(
+            dataset_utils["strings"],
+            return_tensors="pt",
+            padding=True,
+        )
+        self.label_toksmask = self.label_toks["attention_mask"]
+        self.label_toks = self.label_toks["input_ids"]
+        
+        self.max_label_toklen = max(len(string_tok) for string_tok in string_toks)
+        self.label_to_strings = {label:dataset_utils["strings"][i] for i,label in enumerate(dataset_utils["labels"])}
+        self.labels = torch.tensor(dataset_utils["labels"])
+        self.loader = dataset_utils["loader"](dataset_root)
+    
+    @torch.no_grad
+    def __call__(self, graph_data: Data, mode: Literal["train", "eval"]):
+        prompts = []
+
+        # returns tuple of lists of lengths B containing IDs, tensors of sizes (N_i, D), and labels
+        gnn_data = self.gnn(graph_data)
+        for id, features, label in gnn_data:
+            prompt = copy.deepcopy(self.prompt_template)
+
+            if self.loader:
+                for loader_token, loader_data in self.loader(id):
+                    prompt = prompt.replace(loader_token, loader_data)
+
+            prompt = prompt.replace("<GNN>", "<GNN>"*features.size(0))
+            if mode == "train":
+                prompt += self.label_to_strings[label]
+            prompts.append(prompt)
+
+        gnn_features = torch.cat(gnn_data[1], dim=0)
+        llm_data = self.tokenizer(prompts, padding=True)
+        llm_data["gnn_features"]  = gnn_features
+        if mode == "eval":
+            llm_data["min_new_tokens"] = self.max_label_toklen
+            llm_data["max_new_tokens"] = self.max_label_toklen
+            llm_data["output_logits"] = True
+            llm_data["return_dict_in_generate"] = True
+            return llm_data.to(self.device), gnn_data[2]
+
+        return llm_data.to(self.device)
+    
+    @torch.no_grad
+    def decode(self, logits: torch.Tensor):
+        probs = logits.log_softmax(dim=2)
+        probs = probs[:, torch.arange(probs.size(1)).reshape(probs.size(1), 1), self.label_toks.T].permute(0,2,1)
+        probs = probs * self.label_toksmask.unsqueeze(0)
+        perplexities = torch.exp((-1/torch.sum(self.label_toksmask, dim=1)) * torch.sum(probs, dim=2))
+        preds = torch.min(perplexities, 1)
+        return self.labels[preds].numpy(force=True).tolist()
 
 def _one_step_train(
-    model, gnn_train_loader, llm_prompt, llm_tokenizer, optimizer, device
+    model, dataset, gnn_train_loader, llm_prompt, llm_tokenizer, optimizer, device, dataset_root
 ):
+    processor = GLMProcessor(
+        gnn=model.gnn,
+        dataset=dataset,
+        prompt_template=llm_prompt,
+        tokenizer=llm_tokenizer,
+        device=device,
+        dataset_root=dataset_root,
+    )
+
     model.train()
     total_loss = 0
     num_skip = 0
@@ -17,99 +110,47 @@ def _one_step_train(
     for batch_idx, gnn_data in tqdm(
         enumerate(gnn_train_loader), desc="Training", total=len(gnn_train_loader)
     ):
-
-        # if batch_idx > 5:
-        #     exit()
-
-        prompts = []
-        skip_batch = False
-        for batch_id, label in enumerate(gnn_data.y):
-            temp = (llm_prompt + "Yes" if label == 1 else llm_prompt + "No").split(
-                "<GNN>"
-            )
-            prompt = (
-                temp[0]
-                + "<GNN>" * torch.sum(gnn_data.batch == batch_id).item()
-                + temp[1]
-            )
-            if torch.sum(gnn_data.batch == batch_id).item() == 0:
-                skip_batch = True
-            prompts.append(prompt)
-        if skip_batch:
-            num_skip += 1
-            continue
-        gnn_data = gnn_data.to(device)
-        # convert x to float
-        gnn_data.x = gnn_data.x.float()
         optimizer.zero_grad()
-        out = model(
-            gnn_data,
-            llm_tokenizer(prompts, return_tensors="pt", padding=True).to(device),
-        )
+        out = model(**processor(gnn_data, "train"))
 
-        # decode the output
         loss = out.loss
         loss.backward()
         optimizer.step()
         total_loss += loss.item()
     return total_loss / (len(gnn_train_loader) - num_skip)
 
+@torch.no_grad
+def evaluate_glm(model, dataset, gnn_eval_loader, llm_prompt, llm_tokenizer, device, dataset_root):
+    processor = GLMProcessor(
+        gnn=model.gnn,
+        dataset=dataset,
+        prompt_template=llm_prompt,
+        tokenizer=llm_tokenizer,
+        device=device,
+        dataset_root=dataset_root,
+    )
 
-def evaluate_glm(model, gnn_eval_loader, llm_prompt, llm_tokenizer, device, llm_name):
-    model.eval()
     labels = []
     preds = []
+    
+    model.eval()
 
-    if "gpt" in llm_name:
-        yesno = (
-            llm_tokenizer(["No", "Yes"], return_tensors="pt")
-            .to(device)["input_ids"]
-            .flatten()
-        )
-    else:
-        yesno = (
-            llm_tokenizer(["No", "Yes"], return_tensors="pt")
-            .to(device)["input_ids"][:, 1]
-            .flatten()
-        )
+    for gnn_data in tqdm(
+        gnn_eval_loader, desc="Validating", total=len(gnn_eval_loader)
+    ):
+        llm_data, label = processor(gnn_data, "eval")
+        out = model(**llm_data)
 
-    with torch.no_grad():
-        for gnn_data in tqdm(
-            gnn_eval_loader, desc="Validating", total=len(gnn_eval_loader)
-        ):
-            prompts = []
-            for batch_id, label in enumerate(gnn_data.y):
-                temp = llm_prompt.split("<GNN>")
-                prompt = (
-                    temp[0]
-                    + "<GNN>" * torch.sum(gnn_data.batch == batch_id).item()
-                    + temp[1]
-                )
-                prompts.append(prompt)
-            gnn_data = gnn_data.to(device)
-            gnn_data.x = gnn_data.x.float()
-            llm_data = llm_tokenizer(prompts, return_tensors="pt", padding=True).to(
-                device
-            )
-            out = model(gnn_data, llm_data)
-            last_tok_pos = torch.sum(llm_data["attention_mask"], 1) - 1
+        logits = torch.stack(out.logits, dim=1)
+        pred = processor.decode(logits)
 
-            labels.extend(gnn_data.y.squeeze(1).cpu().tolist())
+        labels.extend(label)
+        preds.extend(pred)
 
-            if len(last_tok_pos) == 1:
-                pred = out.logits[
-                    list(range(len(last_tok_pos))), last_tok_pos, yesno
-                ].argmax(dim=0)
-                preds.append(pred.cpu())
-            else:
-                pred = out.logits[
-                    list(range(len(last_tok_pos))), last_tok_pos, yesno
-                ].argmax(dim=1)
-                preds.extend(pred.cpu().tolist())
-            gc.collect()
-            torch.cuda.empty_cache()
+        gc.collect()
+        torch.cuda.empty_cache()
 
-    score = eval_criteria(labels, preds) 
+    score = eval_criteria(labels, preds)
     return score
 
 

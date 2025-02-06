@@ -4,7 +4,7 @@ from torch_geometric import seed_everything
 from absl import app, logging, flags
 
 from src.models import GNN, GLM, load_llm
-from src.data.loading import get_loaders, load_dataset, load_question_dataset, split_dataset
+from src.data.loading import get_loaders, load_dataset, load_prompt_dataset, split_dataset
 from src.train_utils.glm_training import evaluate_glm, train_glm
 from src.logger import Logger
 from src.flags import *
@@ -68,7 +68,7 @@ def main(_):
     # Load the LLM
     logging.info("Initializing LLM model...")
     llm_model, llm_tokenizer = load_llm(FLAGS.llm)
-    llm_prompt = f"Given the representation of a molecule:<GNN>, answer the following question.\nQuestion: {load_question_dataset()[FLAGS.dataset]}\n"
+    llm_prompt = load_prompt_dataset()[FLAGS.dataset]
 
     # Initialize model, optimizer
     logging.info("Initializing GLM model and optimizer...")
@@ -91,7 +91,10 @@ def main(_):
         logging.error("GLM model not found. Please train the GLM model first.")
         return
     
-    test_score = evaluate_glm(model, test_loader, llm_prompt, llm_tokenizer, device)
+    test_score = evaluate_glm(model, FLAGS.dataset, test_loader, llm_prompt, llm_tokenizer, device, FLAGS.dataset_root)
     logging.info(f"Final {test_score['metric']}: {test_score['score']}")
 
     test_logger.log_result(FLAGS.seed, "glm", FLAGS.llm, {test_score['metric']: test_score['score']})
+
+if __name__ == "__main__":
+    app.run(main)
