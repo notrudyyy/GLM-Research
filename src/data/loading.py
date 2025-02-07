@@ -3,6 +3,7 @@ from absl import logging, flags
 from sklearn.model_selection import train_test_split
 import torch
 from torch_geometric.datasets import MoleculeNet, Planetoid
+from ogb.nodeproppred import PygNodePropPredDataset
 from torch_geometric.loader import DataLoader, ClusterData, ClusterLoader
 import os
 
@@ -18,7 +19,10 @@ def load_dataset(name, root):
         )
         FLAGS.task = "graph"
     elif name in data_flags.NODE_CLASSIFICATION_DATASETS:
-        dataset = Planetoid(root=os.path.join(root, name), name=name)
+        if name == "Arxiv":
+            dataset = PygNodePropPredDataset(name="ogbn-arxiv", root=os.path.join(root, "ogbn-arxiv"))
+        else:
+            dataset = Planetoid(root=os.path.join(root, name), name=name)
         FLAGS.task = "node"
     else:
         raise ValueError(f"Dataset {name} not found.")
