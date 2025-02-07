@@ -14,7 +14,7 @@ def _one_step_train(model, train_loader, optimizer, device):
         # convert x to float
         data.x = data.x.float()
         optimizer.zero_grad()
-        out = model(data)
+        out = F.log_softmax(model(data), dim=1)
         # Check for batch size mismatch
         if out.shape[0] != data.y.shape[0]:
             print(f"Batch mismatch at batch {batch_idx}:")
@@ -37,6 +37,8 @@ def evaluate_gnn(model, loader, device):
             data = data.to(device)
             data.x = data.x.float()
             out = model(data)
+            # take log softmax
+            out = F.log_softmax(out, dim=1)
             pred = out.argmax(dim=1)
             labels.append(data.y.squeeze().cpu())
             preds.append(pred.cpu())
@@ -62,4 +64,4 @@ def train_gnn(model, train_loader, val_loader, optimizer, device, FLAGS):
                 logging.info(f"Best {val_score['metric']} so far. Saving model...")
                 # save the model
                 os.makedirs(f"{FLAGS.save_dir}/{FLAGS.dataset.lower()}", exist_ok=True)
-                torch.save(model.state_dict(), f"{FLAGS.save_dir}/{FLAGS.dataset.lower()}/gnn_{FLAGS.seed}.pth")
+                torch.save(model.state_dict(), f"{FLAGS.save_dir}/{FLAGS.dataset.lower()}/{FLAGS.gnn}_{FLAGS.seed}.pth")

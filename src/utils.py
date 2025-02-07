@@ -1,12 +1,15 @@
 
 import os
 import random
-
+from absl import flags
 import numpy as np
 import torch
 import torch_geometric
 
 from src.models.gnn import GNN
+from src.flags import data_flags
+
+FLAGS = flags.FLAGS
 
 
 def set_random_seed(seed):
@@ -56,7 +59,7 @@ def set_task_level(dataset_name):
     Returns:
         str: The task level.
     """
-    if dataset_name in ['Cora', 'CiteSeer', 'PubMed']:
+    if dataset_name in FLAGS.NODE_CLASSIFICATION_DATASETS:
         return 'node'
     else:
         return 'graph'

@@ -38,42 +38,40 @@ def load_prompt_dataset():
 
 def _split_node_classification_dataset(dataset, val_ratio=0.1, test_ratio=0.1):
     data = dataset[0]
-    # if FLAGS.dataset == "sdfg":
-    #     print(dataset)
+    if FLAGS.dataset == "Arxiv":
+        split_idx = dataset.get_idx_split()
+        train_idx = split_idx['train'].to(data.x.device)
         
-    #     split_idx = dataset.get_idx_split()
-    #     train_idx = split_idx['train'].to(data.x.device)
+        # set train val test masks
+        data.train_mask = torch.zeros(data.num_nodes, dtype=torch.bool)
+        data.train_mask[split_idx["train"]] = True
+        data.val_mask = torch.zeros(data.num_nodes, dtype=torch.bool)
+        data.val_mask[split_idx["valid"]] = True
+        data.test_mask = torch.zeros(data.num_nodes, dtype=torch.bool)
+        data.test_mask[split_idx["test"]] = True
+    else:
+        data.train_mask = data.val_mask = data.test_mask = None
         
-    #     # set train val test masks
-    #     data.train_mask = torch.zeros(data.num_nodes, dtype=torch.bool)
-    #     data.train_mask[split_idx["train"]] = True
-    #     data.val_mask = torch.zeros(data.num_nodes, dtype=torch.bool)
-    #     data.val_mask[split_idx["valid"]] = True
-    #     data.test_mask = torch.zeros(data.num_nodes, dtype=torch.bool)
-    #     data.test_mask[split_idx["test"]] = True
-    # else:
-    data.train_mask = data.val_mask = data.test_mask = None
-    
-    labels = data.y.numpy()
-    
-    train_idx, test_idx, train_labels, test_labels = train_test_split(
-        range(len(labels)), labels, test_size=test_ratio, stratify=labels
-    )
-    
-    effective_val_ratio = val_ratio / (1 - test_ratio)
-    
-    train_idx, val_idx, train_labels, val_labels = train_test_split(
-        train_idx, train_labels, test_size=effective_val_ratio, stratify=train_labels
-    )
-    
-    data.train_mask = torch.zeros(len(labels), dtype=torch.bool)
-    data.train_mask[train_idx] = True
-    
-    data.val_mask = torch.zeros(len(labels), dtype=torch.bool)
-    data.val_mask[val_idx] = True
-    
-    data.test_mask = torch.zeros(len(labels), dtype=torch.bool)
-    data.test_mask[test_idx] = True
+        labels = data.y.numpy()
+        
+        train_idx, test_idx, train_labels, test_labels = train_test_split(
+            range(len(labels)), labels, test_size=test_ratio, stratify=labels
+        )
+        
+        effective_val_ratio = val_ratio / (1 - test_ratio)
+        
+        train_idx, val_idx, train_labels, val_labels = train_test_split(
+            train_idx, train_labels, test_size=effective_val_ratio, stratify=train_labels
+        )
+        
+        data.train_mask = torch.zeros(len(labels), dtype=torch.bool)
+        data.train_mask[train_idx] = True
+        
+        data.val_mask = torch.zeros(len(labels), dtype=torch.bool)
+        data.val_mask[val_idx] = True
+        
+        data.test_mask = torch.zeros(len(labels), dtype=torch.bool)
+        data.test_mask[test_idx] = True
     
     train_data = data.subgraph(data.train_mask)
     val_data = data.subgraph(data.val_mask)
