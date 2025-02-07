@@ -91,7 +91,10 @@ def main(_):
         logging.error("GLM model not found. Please train the GLM model first.")
         return
     
-    test_score = evaluate_glm(model, test_loader, llm_prompt, llm_tokenizer, device)
+    test_score = evaluate_glm(model, test_loader, llm_prompt, llm_tokenizer, device, os.path.basename(FLAGS.llm))
     logging.info(f"Final {test_score['metric']}: {test_score['score']}")
 
     test_logger.log_result(FLAGS.seed, "glm", FLAGS.llm, {test_score['metric']: test_score['score']})
+
+if __name__ == "__main__":
+    app.run(main)

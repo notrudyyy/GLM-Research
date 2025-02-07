@@ -117,7 +117,7 @@ def main(_):
     
     os.makedirs(os.path.dirname(filename), exist_ok=True)
     with open(filename, "w") as f:
-        json.dump(attention_dict, f)
+        json.dump(attention_dict, f, indent=4)
     
     logging.info(f"Attention scores saved to {filename}")
 if __name__ == "__main__":

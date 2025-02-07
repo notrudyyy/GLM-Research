@@ -22,4 +22,4 @@ def aggregate_graph_and_text_attentions(attention_scores, graph_start_token_idx,
     text_attention = torch.cat((attention_scores[:graph_start_token_idx], attention_scores[graph_end_token_idx + 1:]))
     text_attention = text_attention.mean(dim=0)
     
-    return graph_attention, text_attention
+    return graph_attention.item(), text_attention.item()
