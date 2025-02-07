@@ -19,5 +19,5 @@ flags.DEFINE_integer("num_test_parts", 32, "Number of partitions for partitionin
 flags.DEFINE_float("val_ratio", 0.1, "Validation ratio.")
 flags.DEFINE_float("test_ratio", 0.1, "Test ratio.")
 
-flags.DEFINE_list("NODE_CLASSIFICATION_DATASETS", ["Cora", "CiteSeer", "PubMed"], "List of node classification datasets.")
+flags.DEFINE_list("NODE_CLASSIFICATION_DATASETS", ["Cora", "CiteSeer", "PubMed", "Arxiv"], "List of node classification datasets.")
 flags.DEFINE_list("MOLECULE_NET_DATASETS", ["BACE", "BBBP", "ClinTox", "HIV", "SIDER", "Tox21", "ToxCast"], "List of molecule net datasets.")
