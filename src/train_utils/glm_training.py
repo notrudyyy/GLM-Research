@@ -171,7 +171,7 @@ def train_glm(
         loss = _one_step_train(
             model, train_loader, llm_prompt, llm_tokenizer, optimizer, device
         )
-        if epoch % 1 == 0:
+        if epoch % FLAGS.eval_every == 0:
             val_score = evaluate_glm(model, val_loader, llm_prompt, llm_tokenizer, device, FLAGS.llm)
             logging.info(
                 f"Epoch {epoch:02d}: Loss = {loss:.4f}, {val_score['metric']} = {val_score['score']:.4f}"

@@ -21,7 +21,7 @@ def _one_step_train(model, train_loader, optimizer, device):
             print(f"Output shape: {out.shape}, Target shape: {data.y.shape}")
             print(f"Data: {data}")
             break  # Stop training to debug further
-        loss = F.cross_entropy(out, data.y.squeeze().long())
+        loss = F.nll_loss(out, data.y.squeeze().long())
         loss.backward()
         optimizer.step()
         total_loss += loss.item()
@@ -54,7 +54,7 @@ def train_gnn(model, train_loader, val_loader, optimizer, device, FLAGS):
     best_val_score = 0.0
     for epoch in range(1, FLAGS.num_epochs + 1):
         loss = _one_step_train(model, train_loader, optimizer, device)
-        if epoch % 10 == 0:
+        if epoch % FLAGS.eval_every == 0:
             val_score = evaluate_gnn(model, val_loader, device)
             logging.info(
                 f"Epoch {epoch:02d}: Loss = {loss:.4f}, {val_score['metric']} = {val_score['score']:.4f}"

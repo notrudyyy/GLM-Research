@@ -21,7 +21,7 @@ def load_dataset(name, root):
         FLAGS.task = "graph"
     elif name in data_flags.NODE_CLASSIFICATION_DATASETS:
         if name == "Arxiv":
-            dataset = PygNodePropPredDataset(name="ogbn-arxiv", root=os.path.join(root, "ogbn-arxiv"))
+            dataset = PygNodePropPredDataset(name="ogbn-arxiv", root=os.path.join(root, "ogbn-arxiv"), transform=T.ToUndirected())
         else:
             dataset = Planetoid(root=os.path.join(root, name), name=name)
         FLAGS.task = "node"
