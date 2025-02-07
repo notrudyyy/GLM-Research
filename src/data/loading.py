@@ -5,6 +5,7 @@ import torch
 from torch_geometric.datasets import MoleculeNet, Planetoid
 from ogb.nodeproppred import PygNodePropPredDataset
 from torch_geometric.loader import DataLoader, ClusterData, ClusterLoader
+import torch_geometric.transforms as T
 import os
 
 from src.flags import data_flags
@@ -37,6 +38,20 @@ def load_prompt_dataset():
 
 def _split_node_classification_dataset(dataset, val_ratio=0.1, test_ratio=0.1):
     data = dataset[0]
+    # if FLAGS.dataset == "sdfg":
+    #     print(dataset)
+        
+    #     split_idx = dataset.get_idx_split()
+    #     train_idx = split_idx['train'].to(data.x.device)
+        
+    #     # set train val test masks
+    #     data.train_mask = torch.zeros(data.num_nodes, dtype=torch.bool)
+    #     data.train_mask[split_idx["train"]] = True
+    #     data.val_mask = torch.zeros(data.num_nodes, dtype=torch.bool)
+    #     data.val_mask[split_idx["valid"]] = True
+    #     data.test_mask = torch.zeros(data.num_nodes, dtype=torch.bool)
+    #     data.test_mask[split_idx["test"]] = True
+    # else:
     data.train_mask = data.val_mask = data.test_mask = None
     
     labels = data.y.numpy()
@@ -80,9 +95,10 @@ def _split_node_classification_dataset(dataset, val_ratio=0.1, test_ratio=0.1):
     
 
 def split_dataset(dataset, val_ratio=0.1, test_ratio=0.1):
+    
     # check if it is an instance of torch_geometric.datasets.Planetoid
     if FLAGS.dataset in data_flags.NODE_CLASSIFICATION_DATASETS:
-        logging.info("Using Planetoid dataset")
+        logging.info(f"Using node classification dataset {FLAGS.dataset}")
         return _split_node_classification_dataset(dataset, val_ratio, test_ratio)
     
     # split the dataset into train, val, test
@@ -105,7 +121,7 @@ def split_dataset(dataset, val_ratio=0.1, test_ratio=0.1):
     return train_dataset, val_dataset, test_dataset
 
 def _get_node_classification_loaders(train_data, val_data, test_data, batch_size=32):
-    cluster_train_data = ClusterData(train_data, num_parts=FLAGS.num_train_parts, recursive=False, log=False)
+    cluster_train_data = ClusterData(train_data, num_parts=FLAGS.num_train_parts, recursive=False, log=True)
     train_loader = ClusterLoader(cluster_train_data, batch_size=batch_size, shuffle=True)
 
     if val_data.num_nodes == 0:
@@ -114,16 +130,24 @@ def _get_node_classification_loaders(train_data, val_data, test_data, batch_size
         return train_loader, val_loader, test_loader
     
     total_num_nodes = 0
+    logging.debug("Train loader:")
     for step, sub_data in enumerate(train_loader):
-        print(f'Step {step + 1}:')
-        print('=======')
-        print(f'Number of nodes in the current batch: {sub_data.num_nodes}')
-        print(sub_data)
-        print()
+        logging.debug(f'Step {step + 1}:')
+        logging.debug('=======')
+        logging.debug(f'Number of nodes in the current batch: {sub_data.num_nodes}')
+        logging.debug(sub_data)
         total_num_nodes += sub_data.num_nodes
 
     cluster_val_data = ClusterData(val_data, num_parts=FLAGS.num_val_parts, recursive=False, log=False)
     val_loader = ClusterLoader(cluster_val_data, batch_size=batch_size, shuffle=False)
+    
+    logging.debug("Val loader:")
+    for step, sub_data in enumerate(val_loader):
+        logging.debug(f'Step {step + 1}:')
+        logging.debug('=======')
+        logging.debug(f'Number of nodes in the current batch: {sub_data.num_nodes}')
+        logging.debug(sub_data)
+        total_num_nodes += sub_data.num_nodes
 
     cluster_test_data = ClusterData(test_data, num_parts=FLAGS.num_test_parts, recursive=False, log=False)
     test_loader = ClusterLoader(cluster_test_data, batch_size=batch_size, shuffle=False)

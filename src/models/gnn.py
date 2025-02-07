@@ -11,12 +11,12 @@ FLAGS = flags.FLAGS
 class GNN(torch.nn.Module):
     def __init__(self, input_dim, hidden_dim, output_dim, num_heads=4):
         super(GNN, self).__init__()
-        self.conv1 = GATv2Conv(input_dim, hidden_dim, heads=num_heads, edge_dim=3)
+        self.conv1 = GATv2Conv(input_dim, hidden_dim, heads=num_heads)
         self.conv2 = GATv2Conv(
-            hidden_dim * num_heads, hidden_dim, heads=num_heads, edge_dim=3
+            hidden_dim * num_heads, hidden_dim, heads=num_heads
         )
         self.conv3 = GATv2Conv(
-            hidden_dim * num_heads, hidden_dim, heads=num_heads, edge_dim=3
+            hidden_dim * num_heads, hidden_dim, heads=num_heads
         )
         self.fc = torch.nn.Linear(hidden_dim * num_heads, output_dim)
         self.task_level = FLAGS.task

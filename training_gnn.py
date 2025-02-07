@@ -54,7 +54,7 @@ def main(_):
     train_gnn(gnn_model, train_loader, val_loader, optimizer, device, FLAGS)
     logging.info("Training complete.")
     # load the best model
-    gnn_model.load_state_dict(torch.load(f"{FLAGS.save_dir}/{FLAGS.dataset.lower()}/gnn_{FLAGS.seed}.pth"), weights_only=True)
+    gnn_model.load_state_dict(torch.load(f"{FLAGS.save_dir}/{FLAGS.dataset.lower()}/gnn_{FLAGS.seed}.pth", weights_only=True))
     # evaluate the model
     test_score = evaluate_gnn(gnn_model, test_loader, device)
     logging.info(f"Final {test_score['metric']}: {test_score['score']}")
