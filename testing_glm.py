@@ -4,11 +4,12 @@ from torch_geometric import seed_everything
 from absl import app, logging, flags
 
 from src.data.utils import permute_dataset
-from src.models import GNN, GLM, load_llm
+from src.models import get_gnn_model, GLM, load_llm
 from src.data.loading import get_loaders, load_dataset, load_prompt_dataset, split_dataset
 from src.train_utils.glm_training import evaluate_glm
 from src.logger import Logger
 from src.flags import *
+from src.utils import set_task_level
 
 FLAGS = flags.FLAGS
 
@@ -56,16 +57,19 @@ def main(_):
     )
     logging.info(f"Using device: {device}")
     
-    # load the GNN
-    logging.info("Initializing GNN model...")
-    gnn_model = GNN(
-        input_dim=dataset.num_node_features,
+    logging.info(f"Initializing {FLAGS.gnn} model...")
+    gnn_model = get_gnn_model(
+        FLAGS.gnn,
+        input_dim=dataset.num_features,
         hidden_dim=FLAGS.hidden_dim,
         output_dim=dataset.num_classes,
+        num_layers=FLAGS.num_layers,
+        dropout=FLAGS.dropout,
+        task_level=set_task_level(FLAGS.dataset),
     ).to(device)
     try:
         gnn_model.load_state_dict(
-            torch.load(f"{FLAGS.save_dir}/{FLAGS.dataset.lower()}/gnn_{FLAGS.seed}.pth")
+            torch.load(f"{FLAGS.save_dir}/{FLAGS.dataset.lower()}/{FLAGS.gnn}_{FLAGS.seed}.pth")
         )
     except FileNotFoundError:
         logging.error("GNN model not found. Please train the GNN model first.")

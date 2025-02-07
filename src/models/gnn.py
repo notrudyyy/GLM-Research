@@ -3,7 +3,7 @@ import torch.nn.functional as F
 from torch_geometric.nn import GATv2Conv, GCNConv, global_mean_pool
 
 class GNN(torch.nn.Module):
-    def __init__(self, input_dim, hidden_dim, output_dim, num_layers, conv_layer, num_heads=4, task_level="node", dropout=0.0, activation=F.gelu):
+    def __init__(self, input_dim, hidden_dim, output_dim, num_layers, conv_layer, num_heads=4, task_level="node", dropout=0.0, activation=F.gelu, edge_dim=3):
         super(GNN, self).__init__()
         self.task_level = task_level
         self.num_layers = num_layers
@@ -13,14 +13,14 @@ class GNN(torch.nn.Module):
         
         # First layer
         if conv_layer == GATv2Conv:
-            self.convs.append(conv_layer(input_dim, hidden_dim, heads=num_heads))
+            self.convs.append(conv_layer(input_dim, hidden_dim, heads=num_heads, edge_dim=edge_dim))
         else:
             self.convs.append(conv_layer(input_dim, hidden_dim))
         
         # Hidden layers
         for _ in range(num_layers - 1):
             if conv_layer == GATv2Conv:
-                self.convs.append(conv_layer(hidden_dim * num_heads, hidden_dim, heads=num_heads))
+                self.convs.append(conv_layer(hidden_dim * num_heads, hidden_dim, heads=num_heads, edge_dim=edge_dim))
             else:
                 self.convs.append(conv_layer(hidden_dim, hidden_dim))
         
@@ -30,7 +30,7 @@ class GNN(torch.nn.Module):
     def forward(self, data):
         x, edge_index, edge_attr, batch = data.x, data.edge_index, getattr(data, 'edge_attr', None), data.batch
         for conv in self.convs:
-            if edge_attr is None:
+            if edge_attr is None or conv.__class__ == GCNConv:
                 x = conv(x, edge_index)
             else:
                 x = conv(x, edge_index, edge_attr=edge_attr)

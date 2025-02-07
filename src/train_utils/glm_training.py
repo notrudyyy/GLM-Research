@@ -50,7 +50,7 @@ class GLMProcessor:
         self.max_label_toklen = max(len(string_tok) for string_tok in string_toks)
         self.label_to_strings = {label:dataset_utils["strings"][i] for i,label in enumerate(dataset_utils["labels"])}
         self.labels = torch.tensor(dataset_utils["labels"])
-        self.loader = dataset_utils["loader"](dataset_root)
+        self.loader = dataset_utils["loader"](dataset_root) if dataset_utils["loader"] else None
     
     @torch.no_grad
     def __call__(self, graph_data: Data, mode: Literal["train", "eval"]):
@@ -58,6 +58,7 @@ class GLMProcessor:
 
         # returns tuple of lists of lengths B containing IDs, tensors of sizes (N_i, D), and labels
         gnn_data = self.gnn(graph_data)
+        logging.info(f"{graph_data}, {gnn_data.shape}")
         for id, features, label in gnn_data:
             prompt = copy.deepcopy(self.prompt_template)
 
@@ -111,6 +112,8 @@ def _one_step_train(
         enumerate(gnn_train_loader), desc="Training", total=len(gnn_train_loader)
     ):
         optimizer.zero_grad()
+        gnn_data = gnn_data.to(device)
+        gnn_data.x = gnn_data.x.float()
         out = model(**processor(gnn_data, "train"))
 
         loss = out.loss
@@ -169,7 +172,14 @@ def train_glm(
     best_val_score = 0.0
     for epoch in range(1, FLAGS.num_epochs + 1):
         loss = _one_step_train(
-            model, train_loader, llm_prompt, llm_tokenizer, optimizer, device
+            model=model,
+            dataset=FLAGS.dataset,
+            gnn_train_loader=train_loader,
+            llm_prompt=llm_prompt,
+            llm_tokenizer=llm_tokenizer,
+            optimizer=optimizer,
+            device=device,
+            dataset_root=FLAGS.dataset_root,
         )
         if epoch % FLAGS.eval_every == 0:
             val_score = evaluate_glm(model, val_loader, llm_prompt, llm_tokenizer, device, FLAGS.llm)
