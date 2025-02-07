@@ -3,9 +3,10 @@ import torch
 from torch_geometric import seed_everything
 from absl import app, logging, flags
 
+from src.data.utils import permute_dataset
 from src.models import GNN, GLM, load_llm
 from src.data.loading import get_loaders, load_dataset, load_prompt_dataset, split_dataset
-from src.train_utils.glm_training import evaluate_glm, train_glm
+from src.train_utils.glm_training import evaluate_glm
 from src.logger import Logger
 from src.flags import *
 
@@ -34,6 +35,11 @@ def main(_):
     # Dataset splits
     logging.info("Splitting dataset...")
     train_dataset, val_dataset, test_dataset = split_dataset(dataset, val_ratio=FLAGS.val_ratio, test_ratio=FLAGS.test_ratio)
+    
+    if FLAGS.permute_graph_seed != -1:
+        logging.info("Permuting graph tokens...")
+        # permute each graph in the test set
+        test_dataset = permute_dataset(test_dataset, FLAGS.permute_graph_seed)
 
     logging.info(f"Using model: {FLAGS.model}")
 

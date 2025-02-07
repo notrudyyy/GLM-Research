@@ -174,7 +174,7 @@ def train_glm(
         if epoch % 1 == 0:
             val_score = evaluate_glm(model, val_loader, llm_prompt, llm_tokenizer, device, FLAGS.llm)
             logging.info(
-                f"Epoch {epoch:02d}: Loss = {loss:.4f}, {val_score['metric']} = {val_score:.4f}"
+                f"Epoch {epoch:02d}: Loss = {loss:.4f}, {val_score['metric']} = {val_score['score']:.4f}"
             )
             if val_score['score'] > best_val_score:
                 best_val_score = val_score['score']

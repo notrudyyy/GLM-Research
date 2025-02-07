@@ -22,7 +22,7 @@ class GLM(torch.nn.Module):
         self.gnn_token_id = gnn_token_id
         self.disable_attn = disable_attn
     
-    def forward(self, gnn_data, llm_data):
+    def forward(self, gnn_data, llm_data, output_attentions=False):
         self.gnn.requires_grad_(False)
         self.llm.requires_grad_(False)
         self.embedding.requires_grad_(False)
@@ -51,4 +51,4 @@ class GLM(torch.nn.Module):
         if self.disable_attn:
             llm_data["attention_mask"][:] = 0
 
-        return self.llm(**llm_data)
+        return self.llm(**llm_data, output_attentions=output_attentions)

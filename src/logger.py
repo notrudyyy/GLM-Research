@@ -53,10 +53,6 @@ class Logger():
             self.logs['results'][seed] = {}
             
         model_name = f"{model}_{llm}" if model == 'glm' else model
-        
-        if model not in self.logs['results'][seed]:
-            print(f"model {model} not in logs")
-            self.logs['results'][seed][model] = {}
             
         if model_name not in self.logs['results'][seed]:
             print(f"model {model_name} not in logs")
