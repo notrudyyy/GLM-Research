@@ -91,6 +91,16 @@ def evaluate_glm(model, gnn_eval_loader, llm_prompt, llm_tokenizer, device, llm_
             llm_data = llm_tokenizer(prompts, return_tensors="pt", padding=True).to(
                 device
             )
+            
+            # get token id for gnn token
+            gnn_token_id = llm_tokenizer("<GNN>", return_tensors="pt")["input_ids"].flatten()[0]
+
+            # convert all text tokens to random token
+            random_token = llm_tokenizer("goo", return_tensors="pt")["input_ids"].flatten()[0]
+            llm_data["input_ids"][llm_data["input_ids"] == gnn_token_id] = random_token
+            logging.debug(f"Random token: {llm_tokenizer.decode(random_token)}")
+            logging.debug(llm_data["input_ids"])
+            
             out = model(gnn_data, llm_data)
             last_tok_pos = torch.sum(llm_data["attention_mask"], 1) - 1
 

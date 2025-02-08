@@ -42,6 +42,17 @@ class AttentionExplainer(BaseExplainer):
         llm_data = llm_tokenizer(prompt, return_tensors="pt").to(self.device)
         total_toks = len(llm_data["input_ids"].flatten())
         logging.info(f"Total tokens: {total_toks}")
+        
+        # get token id for gnn token
+        gnn_token_id = llm_tokenizer("<GNN>", return_tensors="pt")["input_ids"].flatten()[0]
+
+        # convert all text tokens to random token
+        logging.info(f"Using filler token: random")
+        random_token = llm_tokenizer("random", return_tensors="pt")["input_ids"].flatten()[0]
+        llm_data["input_ids"][llm_data["input_ids"] != gnn_token_id] = random_token
+        logging.debug(f"Random token: {llm_tokenizer.decode(random_token)}")
+        logging.debug(llm_data["input_ids"])
+        
         # To print token number vs token
         gnn_tokens = []
         for tokid, token in enumerate(llm_data["input_ids"].flatten()):

@@ -31,7 +31,10 @@ class GLM(torch.nn.Module):
         gnn_tokens = self.projector(gnn_lhs)
 
         inputs_embeds = self.embedding(llm_data["input_ids"])
-        inputs_embeds[llm_data["input_ids"] == self.gnn_token_id] = gnn_tokens
+        try:
+            inputs_embeds[llm_data["input_ids"] == self.gnn_token_id] = gnn_tokens
+        except:
+            pass
 
         attention_mask = llm_data["attention_mask"]
         last_tok_pos = attention_mask.sum(dim=1) - 1
