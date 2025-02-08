@@ -8,6 +8,7 @@ from torch_geometric.loader import DataLoader, ClusterData, ClusterLoader
 import torch_geometric.transforms as T
 import os
 
+from src.data.datasets import find_node_id
 from src.flags import data_flags
 
 FLAGS = flags.FLAGS
@@ -72,6 +73,9 @@ def _split_node_classification_dataset(dataset, val_ratio=0.1, test_ratio=0.1):
         
         data.test_mask = torch.zeros(len(labels), dtype=torch.bool)
         data.test_mask[test_idx] = True
+        
+    # assign node id as an attribute to the data
+    data.node_id = torch.arange(data.num_nodes)
     
     train_data = data.subgraph(data.train_mask)
     val_data = data.subgraph(data.val_mask)
@@ -85,8 +89,7 @@ def _split_node_classification_dataset(dataset, val_ratio=0.1, test_ratio=0.1):
     logging.debug(f"Train data: {train_data}")
     logging.debug(f"Val data: {val_data}")
     logging.debug(f"Test data: {test_data}")
-    
-    
+    logging.debug(f"Node ids: {train_data.node_id}")
     
     return train_data, val_data, test_data
     
@@ -134,8 +137,10 @@ def _get_node_classification_loaders(train_data, val_data, test_data, batch_size
         logging.debug('=======')
         logging.debug(f'Number of nodes in the current batch: {sub_data.num_nodes}')
         logging.debug(sub_data)
+        logging.debug(sub_data.node_id)
+        logging.debug(find_node_id(1, sub_data.node_id))
         total_num_nodes += sub_data.num_nodes
-
+    exit()
     cluster_val_data = ClusterData(val_data, num_parts=FLAGS.num_val_parts, recursive=False, log=False)
     val_loader = ClusterLoader(cluster_val_data, batch_size=batch_size, shuffle=False)
     
