@@ -55,11 +55,9 @@ class GLMProcessor:
     @torch.no_grad
     def __call__(self, graph_data: Data, mode: Literal["train", "eval"]):
         prompts = []
-
         # returns tuple of lists of lengths B containing IDs, tensors of sizes (N_i, D), and labels
-        gnn_data = self.gnn(graph_data)
-        logging.info(f"{graph_data}, {gnn_data.shape}")
-        for id, features, label in gnn_data:
+        gnn_data = self.gnn.hidden_state(graph_data)
+        for id, features, label in zip(*gnn_data):
             prompt = copy.deepcopy(self.prompt_template)
 
             if self.loader:
@@ -68,11 +66,11 @@ class GLMProcessor:
 
             prompt = prompt.replace("<GNN>", "<GNN>"*features.size(0))
             if mode == "train":
-                prompt += self.label_to_strings[label]
+                prompt += self.label_to_strings[label.item()]
             prompts.append(prompt)
 
         gnn_features = torch.cat(gnn_data[1], dim=0)
-        llm_data = self.tokenizer(prompts, padding=True)
+        llm_data = self.tokenizer(prompts, padding=True, return_tensors="pt")
         llm_data["gnn_features"]  = gnn_features
         if mode == "eval":
             llm_data["min_new_tokens"] = self.max_label_toklen
@@ -114,7 +112,7 @@ def _one_step_train(
         optimizer.zero_grad()
         gnn_data = gnn_data.to(device)
         gnn_data.x = gnn_data.x.float()
-        out = model(**processor(gnn_data, "train"))
+        out = model(processor(gnn_data, "train"))
 
         loss = out.loss
         loss.backward()
@@ -141,8 +139,10 @@ def evaluate_glm(model, dataset, gnn_eval_loader, llm_prompt, llm_tokenizer, dev
     for gnn_data in tqdm(
         gnn_eval_loader, desc="Validating", total=len(gnn_eval_loader)
     ):
+        gnn_data = gnn_data.to(device)
+        gnn_data.x = gnn_data.x.float()
         llm_data, label = processor(gnn_data, "eval")
-        out = model(**llm_data)
+        out = model(gnn_data, llm_data)
 
         logits = torch.stack(out.logits, dim=1)
         pred = processor.decode(logits)

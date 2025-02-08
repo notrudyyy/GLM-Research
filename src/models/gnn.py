@@ -47,10 +47,14 @@ class GNN(torch.nn.Module):
         """Returns the hidden states from the last GNN layer."""
         x, edge_index, edge_attr = data.x, data.edge_index, getattr(data, 'edge_attr', None)
         for conv in self.convs:
-            x = conv(x, edge_index, edge_attr=edge_attr)
+            if edge_attr is None or conv.__class__ == GCNConv:
+                x = conv(x, edge_index)
+            else:
+                x = conv(x, edge_index, edge_attr=edge_attr)
             x = self.activation(x)
             x = F.dropout(x, p=self.dropout, training=self.training)
-        return x
+        
+        return [1], [x], data.y.flatten()
 
 class GAT(GNN):
     def __init__(self, input_dim, hidden_dim, output_dim, num_layers=3, num_heads=4, task_level="node", dropout=0.0, activation=F.gelu):
