@@ -8,7 +8,7 @@ from src.data.datasets import get_dataloader
 from src.train_utils.criteria import eval_criteria
 
 def _one_step_train(
-    model, dataset, gnn_train_loader, llm_prompt, llm_tokenizer, optimizer, device, dataset_root
+    model, dataset, gnn_train_loader, llm_prompt, llm_tokenizer, optimizer, device, dataset_root, split_idx=None
 ):
     processor = get_dataloader(
         gnn=model.gnn,
@@ -18,21 +18,22 @@ def _one_step_train(
         tokenizer=llm_tokenizer,
         device=device,
         dataset_root=dataset_root,
-        mode="train"
+        mode="train",
+        split_idx=split_idx
     )
 
     model.train()
     total_loss = 0.0
 
     llm_dataloader = processor()
-    for batch_idx, llm_data in tqdm(enumerate(llm_dataloader), desc="Training", total=len(llm_dataloader)):
+    for batch_idx, llm_data in tqdm(enumerate(llm_dataloader), desc="Training", total=len(processor)):
         out = model(**llm_data)
 
         loss = out.loss
         loss.backward()
         optimizer.step()
         total_loss += loss.item()
-    return total_loss / (len(llm_dataloader))
+    return total_loss / (len(processor))
 
 @torch.no_grad
 def evaluate_glm(model, dataset, gnn_eval_loader, llm_prompt, llm_tokenizer, device, dataset_root):
@@ -78,6 +79,7 @@ def train_glm(
     optimizer,
     device,
     FLAGS,
+    split_idx=None
 ):
     # Training loop
     logging.info("Starting training...")
@@ -92,6 +94,7 @@ def train_glm(
             optimizer=optimizer,
             device=device,
             dataset_root=FLAGS.dataset_root,
+            split_idx=split_idx
         )
         if epoch % FLAGS.eval_every == 0:
             val_score = evaluate_glm(model, val_loader, llm_prompt, llm_tokenizer, device, FLAGS.llm)

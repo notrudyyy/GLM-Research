@@ -66,7 +66,7 @@ def main(_):
     # Load the LLM
     logging.info("Initializing LLM model...")
     llm_model, llm_tokenizer = load_llm(FLAGS.llm)
-    llm_prompt = load_prompt_dataset()[FLAGS.dataset]
+    llm_prompt = load_prompt_dataset()[FLAGS.dataset.upper()]
 
     # Initialize model, optimizer
     logging.info("Initializing GLM model and optimizer...")
@@ -92,6 +92,7 @@ def main(_):
         optimizer,
         device,
         FLAGS,
+        split_idx=dataset.get_idx_split() if FLAGS.dataset == "Arxiv" else None,
     )
     logging.info("Training complete.")
     # evaluate the model

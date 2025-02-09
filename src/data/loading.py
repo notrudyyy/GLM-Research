@@ -8,7 +8,6 @@ from torch_geometric.loader import DataLoader, ClusterData, ClusterLoader
 import torch_geometric.transforms as T
 import os
 
-from src.data.datasets import find_node_id
 from src.flags import data_flags
 
 FLAGS = flags.FLAGS
@@ -138,9 +137,8 @@ def _get_node_classification_loaders(train_data, val_data, test_data, batch_size
         logging.debug(f'Number of nodes in the current batch: {sub_data.num_nodes}')
         logging.debug(sub_data)
         logging.debug(sub_data.node_id)
-        logging.debug(find_node_id(1, sub_data.node_id))
         total_num_nodes += sub_data.num_nodes
-    exit()
+
     cluster_val_data = ClusterData(val_data, num_parts=FLAGS.num_val_parts, recursive=False, log=False)
     val_loader = ClusterLoader(cluster_val_data, batch_size=batch_size, shuffle=False)
     
