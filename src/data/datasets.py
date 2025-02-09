@@ -1,10 +1,13 @@
 import os
-from csv import reader
+import copy
 import torch
-from torch_geometric.data import DataLoader
-from torch_geometric.utils import k_hop_subgraph
-from src.models.gnn import GNN
 
+from csv import reader
+from typing import Literal
+from transformers import AutoTokenizer
+from src.models.gnn import GNN
+from torch_geometric.utils import k_hop_subgraph
+from src.data.dataset_info import MOLECULE_NET_DATASETS, NODE_CLASSIFICATION_DATASETS
 
 def find_node_id(id, node_ids):
     r"""
@@ -46,7 +49,21 @@ class MiscDataLoader:
 
 
 class ArxivLoader(MiscDataLoader):
-    def __init__(self, dataset_root: str, gnn: GNN, gnn_data_loader, type="train"):
+    def __init__(
+        self,
+        gnn: GNN,
+        gnn_data_loader: torch.utils.data.DataLoader,
+        tokenizer: AutoTokenizer,
+        dataset_root: str,
+        prompt_template: str,
+        mode: Literal["train", "test"],
+        device: torch.device
+    ) -> None:
+        self.tokenizer = tokenizer
+        self.prompt_template = prompt_template
+        self.mode = mode
+        self.device = device
+        
         data_path = os.path.join(dataset_root, "arxiv", "titleabs.tsv")
         self.gnn = gnn
         self.gnn_loader = gnn_data_loader # data loader for the GNN
@@ -61,6 +78,25 @@ class ArxivLoader(MiscDataLoader):
                 }
         
         self._preprocess_batches_for_nodes()
+
+        dataset_utils = NODE_CLASSIFICATION_DATASETS["Arxiv"]
+
+        string_toks = self.tokenizer(
+            dataset_utils["strings"],
+            add_special_tokens=False,
+        )["input_ids"]
+
+        self.label_toks = self.tokenizer(
+            dataset_utils["strings"],
+            return_tensors="pt",
+            padding=True,
+        )
+        self.label_toksmask = self.label_toks["attention_mask"]
+        self.label_toks = self.label_toks["input_ids"]
+        
+        self.max_label_toklen = max(len(string_tok) for string_tok in string_toks)
+        self.label_to_strings = {label:dataset_utils["strings"][i] for i,label in enumerate(dataset_utils["labels"])}
+        self.labels = torch.tensor(dataset_utils["labels"])
         
     def _preprocess_batches_for_nodes(self):
         self.batches = list(self.gnn_loader)  # Store batches for index-based access
@@ -92,166 +128,87 @@ class ArxivLoader(MiscDataLoader):
         
         return neighbour_ids
 
+    @torch.no_grad
     def get_neighbour_representation(self, node_id: int, k: int):
+        if "graph_rep" in self.node_data[node_id]:
+            return
+
         neighbours = self.get_k_hop_neighbours(node_id, k)
         batch = self.get_batch_for_node(node_id)
         
         # run the GNN on the batch, and get the node embeddings for the neighbours
-        with torch.no_grad():
-            node_embeddings = self.gnn(batch)
-            neighbour_embeddings = node_embeddings[neighbours]
+        node_embeddings = self.gnn(batch)
+        neighbour_embeddings = node_embeddings[neighbours]
         
         # create a dict and return it
         neighbour_data = {}
         for idx, neighbour_id in enumerate(neighbours):
             neighbour_data[neighbour_id] = neighbour_embeddings[idx]
         
-        self.node_data[node_id]["graph_representation"] = neighbour_data
-            
-    def __call__(self, node_id: int) -> dict:
-        self.get_neighbour_representation(node_id, 1)
-        return self.node_data[node_id]
+        self.node_data[node_id]["graph_rep"] = neighbour_data
 
+    @torch.no_grad
+    def __call__(self):
+        for batch_idx, gnn_data in self.gnn_loader:
+            for node_id, node_label in zip(gnn_data.node_id, gnn_data.y):
+                self.get_neighbour_representation(node_id, 1)
 
-MOLECULE_NET_DATASETS = {
-    "BACE": {
-        "strings": ["No", "Yes"],
-        "labels": [0, 1],
-        "loader": None,
-    },
-    "BBBP": {
-        "strings": ["No", "Yes"],
-        "labels": [0, 1],
-        "loader": None,
-    },
-    "ClinTox": {
-        "strings": ["No", "Yes"],
-        "labels": [0, 1],
-        "loader": None,
-    },
-    "HIV": {
-        "strings": ["No", "Yes"],
-        "labels": [0, 1],
-        "loader": None,
-    },
-    "SIDER": {
-        "strings": ["No", "Yes"],
-        "labels": [0, 1],
-        "loader": None,
-    },
-    "Tox21": {
-        "strings": ["No", "Yes"],
-        "labels": [0, 1],
-        "loader": None,
-    },
-    "ToxCast": {
-        "strings": ["No", "Yes"],
-        "labels": [0, 1],
-        "loader": None,
-    },
-}
+                prompt = copy.deepcopy(self.prompt_template)
 
-NODE_CLASSIFICATION_DATASETS = {
-    "Cora": {
-        "strings": ["a", "b", "c"],
-        "labels": [0, 1, 2],
-        "loader": None,
-    },
-    "CiteSeer": {
-        "strings": ["a", "b", "c"],
-        "labels": [0, 1, 2],
-        "loader": None,
-    },
-    "PubMed": {
-        "strings": ["a", "b", "c"],
-        "labels": [0, 1, 2],
-        "loader": None,
-    },
-    "Arxiv": {
-        "strings": [
-            "NA",
-            "MM",
-            "LO",
-            "CY",
-            "CR",
-            "DC",
-            "HC",
-            "CE",
-            "NI",
-            "CC",
-            "AI",
-            "MA",
-            "GL",
-            "NE",
-            "SC",
-            "AR",
-            "CV",
-            "GR",
-            "ET",
-            "SY",
-            "CG",
-            "OH",
-            "PL",
-            "SE",
-            "LG",
-            "SD",
-            "SI",
-            "RO",
-            "IT",
-            "PF",
-            "CL",
-            "IR",
-            "MS",
-            "FL",
-            "DS",
-            "OS",
-            "GT",
-            "DB",
-            "DL",
-            "DM",
-        ],
-        "labels": [
-            0,
-            1,
-            2,
-            3,
-            4,
-            5,
-            6,
-            7,
-            8,
-            9,
-            10,
-            11,
-            12,
-            13,
-            14,
-            15,
-            16,
-            17,
-            18,
-            19,
-            20,
-            21,
-            22,
-            23,
-            24,
-            25,
-            26,
-            27,
-            28,
-            29,
-            30,
-            31,
-            32,
-            33,
-            34,
-            35,
-            36,
-            37,
-            38,
-            39,
-        ],
-        "loader": "ArxivLoader",
-    },
-}
+                prompt = prompt.replace("<TITLE>", self.node_data[node_id]["<TITLE>"])
+                prompt = prompt.replace("<ABSTRACT>", self.node_data[node_id]["<ABSTRACT>"])
+
+                prompt = prompt.replace("<GNN>", "<GNN>"*len(self.node_data[node_id]["graph_rep"]))
+                if self.mode == "train":
+                    prompt += self.label_to_strings[node_label]
+
+                gnn_features = []
+                for neighbor_id in self.node_data[node_id]["graph_rep"]:
+                    gnn_features.append(self.node_data[node_id]["graph_rep"][neighbor_id])
+                gnn_features = torch.stack(gnn_features, dim=0)
+                
+                llm_data = self.tokenizer(prompt, return_tensors="pt")
+                llm_data["gnn_features"]  = gnn_features
+                if self.mode == "test":
+                    llm_data["min_new_tokens"] = self.max_label_toklen
+                    llm_data["max_new_tokens"] = self.max_label_toklen
+                    llm_data["output_logits"] = True
+                    llm_data["return_dict_in_generate"] = True
+                    yield llm_data.to(self.device), node_label
+
+                yield llm_data.to(self.device)
+    
+    def __len__(self):
+        return len(self.gnn_loader)
+
+    @torch.no_grad
+    def decode(self, logits: torch.Tensor):
+        probs = logits.log_softmax(dim=2)
+        probs = probs[:, torch.arange(probs.size(1)).reshape(probs.size(1), 1), self.label_toks.T].permute(0,2,1)
+        probs = probs * self.label_toksmask.unsqueeze(0)
+        perplexities = torch.exp((-1/torch.sum(self.label_toksmask, dim=1)) * torch.sum(probs, dim=2))
+        preds = torch.argmin(perplexities, 1)
+        return self.labels[preds].numpy(force=True).tolist()
+
+def get_dataloader(
+    gnn: GNN,
+    dataset: str,
+    gnn_data_loader: torch.utils.data.DataLoader,
+    tokenizer: AutoTokenizer,
+    dataset_root: str,
+    prompt_template: str,
+    mode: Literal["train", "test"],
+    device: torch.device
+):
+    if dataset == "Arxiv":
+        return ArxivLoader(
+            gnn=gnn,
+            gnn_data_loader=gnn_data_loader,
+            tokenizer=tokenizer,
+            dataset_root=dataset_root,
+            prompt_template=prompt_template,
+            mode=mode,
+            device=device
+        )
+    else:
+        raise NotImplementedError
