@@ -8,53 +8,28 @@ from src.data.datasets import get_dataloader
 from src.train_utils.criteria import eval_criteria
 
 def _one_step_train(
-    model, dataset, gnn_train_loader, llm_prompt, llm_tokenizer, optimizer, device, dataset_root, split_idx=None
+    model, llm_dataloader, optimizer, batch_size
 ):
-    processor = get_dataloader(
-        gnn=model.gnn,
-        gnn_data_loader=gnn_train_loader,
-        dataset=dataset,
-        prompt_template=llm_prompt,
-        tokenizer=llm_tokenizer,
-        device=device,
-        dataset_root=dataset_root,
-        mode="train",
-        split_idx=split_idx
-    )
-
     model.train()
     total_loss = 0.0
 
-    llm_dataloader = processor()
-    for batch_idx, llm_data in tqdm(enumerate(llm_dataloader), desc="Training", total=len(processor)):
+    for batch_idx, llm_data in tqdm(enumerate(llm_dataloader), desc="Training", total=batch_size):
         out = model(**llm_data)
 
         loss = out.loss
         loss.backward()
         optimizer.step()
         total_loss += loss.item()
-    return total_loss / (len(processor))
+    return total_loss / batch_size
 
 @torch.no_grad
-def evaluate_glm(model, dataset, gnn_eval_loader, llm_prompt, llm_tokenizer, device, dataset_root):
-    processor = get_dataloader(
-        gnn=model.gnn,
-        gnn_data_loader=gnn_eval_loader,
-        dataset=dataset,
-        prompt_template=llm_prompt,
-        tokenizer=llm_tokenizer,
-        device=device,
-        dataset_root=dataset_root,
-        mode="test"
-    )
-
+def evaluate_glm(model, processor, llm_dataloader):
     labels = []
     preds = []
     
     model.eval()
 
-    llm_dataloader = processor()
-    for llm_data, label in tqdm(llm_dataloader, desc="Validating", total=len(gnn_eval_loader)):
+    for llm_data, label in tqdm(llm_dataloader, desc="Validating", total=len(processor)):
         out = model(**llm_data)
 
         logits = torch.stack(out.logits, dim=1)
@@ -84,20 +59,46 @@ def train_glm(
     # Training loop
     logging.info("Starting training...")
     best_val_score = 0.0
+    
+    
+    train_processor = get_dataloader(
+        gnn=model.gnn,
+        gnn_data_loader=train_loader,
+        dataset=FLAGS.dataset,
+        prompt_template=llm_prompt,
+        tokenizer=llm_tokenizer,
+        device=device,
+        dataset_root=FLAGS.dataset_root,
+        mode="train",
+        split_idx=split_idx
+        
+    )
+    train_loader = train_processor()
+    batch_size = len(train_processor)
+
+    eval_processor = get_dataloader(
+        gnn=model.gnn,
+        gnn_data_loader=val_loader,
+        dataset=FLAGS.dataset,
+        prompt_template=llm_prompt,
+        tokenizer=llm_tokenizer,
+        device=device,
+        dataset_root=FLAGS.dataset_root,
+        mode="test",
+        split_idx=split_idx
+    )
+    
+    val_loader = eval_processor()
+    
     for epoch in range(1, FLAGS.num_epochs + 1):
         loss = _one_step_train(
             model=model,
-            dataset=FLAGS.dataset,
-            gnn_train_loader=train_loader,
-            llm_prompt=llm_prompt,
-            llm_tokenizer=llm_tokenizer,
+            llm_dataloader=train_loader,
             optimizer=optimizer,
-            device=device,
-            dataset_root=FLAGS.dataset_root,
-            split_idx=split_idx
+            batch_size=batch_size
         )
         if epoch % FLAGS.eval_every == 0:
-            val_score = evaluate_glm(model, val_loader, llm_prompt, llm_tokenizer, device, FLAGS.llm)
+            val_score = evaluate_glm(model, eval_processor, val_loader)
             logging.info(
                 f"Epoch {epoch:02d}: Loss = {loss:.4f}, {val_score['metric']} = {val_score['score']:.4f}"
             )
