@@ -47,11 +47,11 @@ class AttentionExplainer(BaseExplainer):
         gnn_token_id = llm_tokenizer("<GNN>", return_tensors="pt")["input_ids"].flatten()[0]
 
         # convert all text tokens to random token
-        logging.info(f"Using filler token: random")
-        random_token = llm_tokenizer("random", return_tensors="pt")["input_ids"].flatten()[0]
-        llm_data["input_ids"][llm_data["input_ids"] != gnn_token_id] = random_token
-        logging.debug(f"Random token: {llm_tokenizer.decode(random_token)}")
-        logging.debug(llm_data["input_ids"])
+        # logging.info(f"Using filler token: random")
+        # random_token = llm_tokenizer("random", return_tensors="pt")["input_ids"].flatten()[0]
+        # llm_data["input_ids"][llm_data["input_ids"] != gnn_token_id] = random_token
+        # logging.debug(f"Random token: {llm_tokenizer.decode(random_token)}")
+        # logging.debug(llm_data["input_ids"])
         
         # To print token number vs token
         gnn_tokens = []
@@ -98,7 +98,10 @@ class AttentionExplainer(BaseExplainer):
         # remove batch dimension
         attentions = attentions.squeeze(0)
         
-        # aggregate over heads and tokens_from
+        # # mean over tokens_from
+        # attentions = attentions.mean(dim=1)
+        
+        # aggregate over heads
         attentions = self._aggregate(attentions, [0, 1])
         
         return attentions

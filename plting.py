@@ -1,9 +1,12 @@
 import json
+import os
 import matplotlib.pyplot as plt
 import seaborn as sns
 
+file_name = "attentions/bace/attention_scores_seed_0_random_filler.json"
+
 # Load the JSON file
-with open("attentions/bace/attention_scores_seed_0.json", "r") as f:
+with open(file_name, "r") as f:
     data = json.load(f)
 
 # Extract sample indices and attention values
@@ -35,4 +38,4 @@ sns.despine()
 plt.grid(True, linestyle="--", alpha=0.6)
 
 # Show the plot
-plt.savefig("mean_attention_scores.png")
+plt.savefig(f"plts/{os.path.basename(file_name).replace('.json', '.png')}")
