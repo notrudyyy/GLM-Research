@@ -136,20 +136,11 @@ def prepare_batch_llm_data(node_ids, node_features, llm_prompt, llm_tokenizer, d
         
         # Truncate abstract to 700 tokens
         abstract_tokens = llm_tokenizer.encode(abstract, add_special_tokens=False)
-        if len(abstract_tokens) > 600:
+        if len(abstract_tokens) > 700:
             abstract = llm_tokenizer.decode(abstract_tokens[:700], skip_special_tokens=True)
             
         formatted_prompt = llm_prompt.replace("<TITLE>", title).replace("<ABSTRACT>", abstract)
         formatted_prompts.append(formatted_prompt)
-    
-    # Tokenize inputs
-    tokenized = llm_tokenizer(
-        formatted_prompts,
-        padding=True,
-        truncation=True,
-        max_length=1024,
-        return_tensors="pt"
-    )
     
     # If training with labels
     if class_names is not None and labels is not None:
@@ -157,7 +148,7 @@ def prepare_batch_llm_data(node_ids, node_features, llm_prompt, llm_tokenizer, d
         batch_class_names = [class_names[label.item()] for label in labels]
         # Tokenize full sequences (prompts + answers)
         full_sequences = [p + c for p, c in zip(formatted_prompts, batch_class_names)]
-        full_tokenized = llm_tokenizer(
+        tokenized = llm_tokenizer(
             full_sequences,
             padding=True,
             truncation=True,
@@ -172,6 +163,15 @@ def prepare_batch_llm_data(node_ids, node_features, llm_prompt, llm_tokenizer, d
             batch_labels[i, -len(class_tokens):] = torch.tensor(class_tokens)
         
         tokenized['labels'] = batch_labels
+    else:
+        # Tokenize inputs
+        tokenized = llm_tokenizer(
+            formatted_prompts,
+            padding=True,
+            truncation=True,
+            max_length=1024,
+            return_tensors="pt"
+        )
     
     return {k: v.to(device) for k, v in tokenized.items()}
 
@@ -245,7 +245,7 @@ if __name__ == "__main__":
     
     PROJECTOR_OPTIM_LR = 0.001
     PROJECTOR_OPTIM_WT_DECAY = 5e-4
-    PROJECTOR_OPTIM_BATCH_SIZE = 1
+    PROJECTOR_OPTIM_BATCH_SIZE = 4
     PROJECTOR_OPTIM_NUM_EPOCHS = 30
     PROJECTOR_LOAD_PRETRAINED = False
 
@@ -315,7 +315,7 @@ if __name__ == "__main__":
         gnn_node_embeddings = gnn_model.hidden_state(graph_data)
 
     # Initialize LLM
-    llm_model = AutoModelForCausalLM.from_pretrained(LLM_NAME).to(device)
+    llm_model = AutoModelForCausalLM.from_pretrained(LLM_NAME, device_map="cuda")
     llm_tokenizer = AutoTokenizer.from_pretrained(LLM_NAME)
     llm_tokenizer.pad_token = llm_tokenizer.eos_token
 
