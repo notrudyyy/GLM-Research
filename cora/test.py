@@ -536,7 +536,10 @@ if __name__ == "__main__":
 
 
     # Initialize projector
-    projector = torch.nn.Linear(gnn_node_embeddings.shape[1], llm_model.config.hidden_size).to(device)    
+    projector = torch.nn.Linear(gnn_node_embeddings.shape[1], llm_model.config.hidden_size * NUM_GRAPH_TOKENS).to(device)
+    
+    llm_model_wte = llm_model.get_input_embeddings()
+    max_class_name_toklen = calculate_max_token_length(llm_tokenizer)
 
     if not LOAD_IF_SAVED or not os.path.isfile(f"../saved_models/cora_projector_seed{SEED}_{os.path.basename(LLM_NAME).lower()}.pth"):
         llm_model.eval()
