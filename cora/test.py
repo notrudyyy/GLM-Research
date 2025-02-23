@@ -1,13 +1,17 @@
 import os
 os.environ["HF_HOME"] = "/scratch/anirudh.vempati/hfcache"
-os.environ["CUDA_VISIBLE_DEVICES"] = "2"
+os.environ["CUDA_VISIBLE_DEVICES"] = "0,1,2"
 
 import torch
+import pickle
+import argparse
+
 import numpy as np
 
 from tqdm import tqdm
 from preprocess import get_processed_cora
 from transformers import AutoModelForCausalLM, AutoTokenizer
+from torch_geometric import seed_everything
 from torch_geometric.nn import GATv2Conv
 
 class GAT(torch.nn.Module):
@@ -78,10 +82,10 @@ def prepare_llm_data(node_id, node_features, llm_prompt, llm_tokenizer, device='
     if len(title_tokens) > 100:
         title = llm_tokenizer.decode(title_tokens[:100], skip_special_tokens=True)
     
-    # Truncate abstract to 700 tokens
+    # Truncate abstract to 600 tokens
     abstract_tokens = llm_tokenizer.encode(abstract, add_special_tokens=False)
-    if len(abstract_tokens) > 700:
-        abstract = llm_tokenizer.decode(abstract_tokens[:700], skip_special_tokens=True)
+    if len(abstract_tokens) > 600:
+        abstract = llm_tokenizer.decode(abstract_tokens[:600], skip_special_tokens=True)
     
     formatted_prompt = llm_prompt.replace("<TITLE>", title).replace("<ABSTRACT>", abstract)
         
@@ -134,10 +138,10 @@ def prepare_batch_llm_data(node_ids, node_features, llm_prompt, llm_tokenizer, d
         if len(title_tokens) > 100:
             title = llm_tokenizer.decode(title_tokens[:100], skip_special_tokens=True)
         
-        # Truncate abstract to 700 tokens
+        # Truncate abstract to 600 tokens
         abstract_tokens = llm_tokenizer.encode(abstract, add_special_tokens=False)
-        if len(abstract_tokens) > 700:
-            abstract = llm_tokenizer.decode(abstract_tokens[:700], skip_special_tokens=True)
+        if len(abstract_tokens) > 600:
+            abstract = llm_tokenizer.decode(abstract_tokens[:600], skip_special_tokens=True)
             
         formatted_prompt = llm_prompt.replace("<TITLE>", title).replace("<ABSTRACT>", abstract)
         formatted_prompts.append(formatted_prompt)
@@ -233,27 +237,44 @@ def test_projector(llm_data, node_ids, projector, gnn_node_embeddings, llm_model
     return pred_idx
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("seed", help="Seed for random state.", type=int)
+    parser.add_argument("llm_path", help="Path to a HuggingFace model.", type=str)
+    args = parser.parse_args()
+
     # Constants
+    SEED = args.seed
+    LOAD_IF_SAVED = True
+
     GNN_HIDDEN_CHANNELS = 8
     GNN_NUM_ATTN_HEADS = 8
     GNN_OPTIM_LR = 0.005
     GNN_OPTIM_WT_DECAY = 5e-4
     GNN_OPTIM_NUM_EPOCHS = 300
-    GNN_LOAD_PRETRAINED = False
 
-    LLM_NAME = "openai-community/gpt2"
+    LLM_NAME = args.llm_path
+    # openai-community/gpt2
+    # microsoft/Phi-3.5-mini-instruct
+    # meta-llama/Llama-3.2-1B
     
     PROJECTOR_OPTIM_LR = 0.001
     PROJECTOR_OPTIM_WT_DECAY = 5e-4
     PROJECTOR_OPTIM_BATCH_SIZE = 4
-    PROJECTOR_OPTIM_NUM_EPOCHS = 30
-    PROJECTOR_LOAD_PRETRAINED = False
+    PROJECTOR_OPTIM_NUM_EPOCHS = 60
+
+    seed_everything(SEED)
 
     # Device setup
     device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
 
-    # Load and process data
-    graph_data, node_features = get_processed_cora()
+    if LOAD_IF_SAVED and os.path.isfile(f"cora_data_seed{SEED}.pkl"):
+        with open(f"cora_data_seed{SEED}.pkl", "rb") as f:
+            graph_data, node_features = pickle.load(f)
+    else:
+        graph_data, node_features = get_processed_cora()
+        with open(f"cora_data_seed{SEED}.pkl", "wb") as f:
+            pickle.dump((graph_data, node_features), f)
+
     graph_data = graph_data.to(device)
 
     # Initialize GNN
@@ -265,13 +286,11 @@ if __name__ == "__main__":
     ).to(device)
 
     # Load pretrained GNN or train from scratch
-    if GNN_LOAD_PRETRAINED:
-        gnn_model.load_state_dict(torch.load("../saved_models/henlofrend.pth", weights_only=True))
-    else:
-        optimizer = torch.optim.Adam(
+    if not LOAD_IF_SAVED or not os.path.isfile(f"../saved_models/cora_gnn_seed{SEED}.pth"):
+        optimizer = torch.optim.AdamW(
             gnn_model.parameters(),
             lr=GNN_OPTIM_LR,
-            weight_decay=GNN_OPTIM_WT_DECAY
+            # weight_decay=GNN_OPTIM_WT_DECAY
         )
         criterion = torch.nn.CrossEntropyLoss()
 
@@ -297,16 +316,28 @@ if __name__ == "__main__":
         for epoch in range(1, GNN_OPTIM_NUM_EPOCHS+1):
             loss = train()
             val_acc = test(graph_data.val_mask)
-            test_acc = test(graph_data.test_mask)
-            print(f'Epoch: {epoch:03d}, Loss: {loss:.4f}, Val: {val_acc:.4f}, Test: {test_acc:.4f}')
-            if val_acc > best_val_acc:
+            print(f'Epoch: {epoch:03d}, Loss: {loss:.4f}, Val: {val_acc:.4f}')
+            if val_acc >= best_val_acc:
                 best_val_acc = val_acc
                 print("Best validation acc so far. Saving gnn_model...")
                 # save the gnn_model
                 torch.save(
                     gnn_model.state_dict(),
-                    "../saved_models/henlofrend.pth",
+                    f"../saved_models/cora_gnn_seed{SEED}.pth",
                 )
+
+    def test(mask):
+        gnn_model.eval()
+        out = gnn_model(graph_data)
+        
+        pred = out.argmax(dim=1)  # Use the class with highest probability.
+        correct = pred[mask] == graph_data.y[mask]  # Check against ground-truth labels.
+        acc = int(correct.sum()) / int(mask.sum())  # Derive ratio of correct predictions.
+        return acc
+
+    gnn_model.load_state_dict(torch.load(f"../saved_models/cora_gnn_seed{SEED}.pth", weights_only=True))
+    test_acc = test(graph_data.test_mask)
+    print(f"GAT Final Test: {test_acc:.4f}")
 
     # Generate node embeddings
     gnn_model.eval()
@@ -315,7 +346,7 @@ if __name__ == "__main__":
         gnn_node_embeddings = gnn_model.hidden_state(graph_data)
 
     # Initialize LLM
-    llm_model = AutoModelForCausalLM.from_pretrained(LLM_NAME, device_map="cuda")
+    llm_model = AutoModelForCausalLM.from_pretrained(LLM_NAME, device_map="auto")
     llm_tokenizer = AutoTokenizer.from_pretrained(LLM_NAME)
     llm_tokenizer.pad_token = llm_tokenizer.eos_token
 
@@ -329,15 +360,17 @@ if __name__ == "__main__":
 
     llm_prompt = f"Given the representation of a paper: <GNN>, with the following information:\nTitle: <TITLE>\nAbstract: <ABSTRACT>\nanswer the question: Which subcategory does this paper belong to? Please directly give the most likely answer from the following subcategories: theory, reinforcement learning, genetic algorithms, neural networks, probabilistic methods, case based, rule learning.\nAnswer: "
 
-    # Initialize projector
-    projector = torch.nn.Linear(gnn_node_embeddings.shape[1], llm_model.config.hidden_size).to(device)
+    llm_model_wte = llm_model.get_input_embeddings()
+    max_class_name_toklen = calculate_max_token_length(llm_tokenizer)
 
-    if not PROJECTOR_LOAD_PRETRAINED:
+    # Initialize projector
+    projector = torch.nn.Linear(gnn_node_embeddings.shape[1], llm_model.config.hidden_size).to(device)    
+
+    if not LOAD_IF_SAVED or not os.path.isfile(f"../saved_models/cora_projector_seed{SEED}_{os.path.basename(LLM_NAME).lower()}.pth"):
         llm_model.eval()
         llm_model.requires_grad_(False)
-        llm_model_wte = llm_model.get_input_embeddings()
 
-        optimizer = torch.optim.Adam(
+        optimizer = torch.optim.AdamW(
             projector.parameters(),
             lr=PROJECTOR_OPTIM_LR,
             # weight_decay=PROJECTOR_OPTIM_WT_DECAY
@@ -347,8 +380,6 @@ if __name__ == "__main__":
             "neural networks", "probabilistic methods", "case based",
             "rule learning"
         ]
-
-        max_class_name_toklen = calculate_max_token_length(llm_tokenizer)
 
         best_val_acc = 0.0
 
@@ -395,16 +426,16 @@ if __name__ == "__main__":
             
             print(f'Epoch: {epoch:03d}, Loss: {total_loss/num_train_batches:.4f}, Val Acc: {val_acc:.4f}')
             
-            if val_acc > best_val_acc:
+            if val_acc >= best_val_acc:
                 best_val_acc = val_acc
                 print("Best validation acc so far. Saving projector...")
                 torch.save(
                     projector.state_dict(),
-                    "../saved_models/hi_projector.pth",
+                    f"../saved_models/cora_projector_seed{SEED}_{os.path.basename(LLM_NAME).lower()}.pth",
                 )
 
     # Load pretrained projector and evaluate
-    projector.load_state_dict(torch.load("../saved_models/hi_projector.pth", weights_only=True))
+    projector.load_state_dict(torch.load(f"../saved_models/cora_projector_seed{SEED}_{os.path.basename(LLM_NAME).lower()}.pth", weights_only=True))
     
     # Final testing
     test_nodes = torch.argwhere(graph_data.test_mask).squeeze()
@@ -423,4 +454,4 @@ if __name__ == "__main__":
         test_labels.append(graph_data.y[test_node].item())
 
     test_acc = sum(p == l for p, l in zip(test_preds, test_labels)) / len(test_preds)
-    print(f'Projector Best Test: {test_acc:.4f}')
+    print(f'GLM Final Test: {test_acc:.4f}')
