@@ -14,6 +14,145 @@ from transformers import AutoModelForCausalLM, AutoTokenizer
 from torch_geometric import seed_everything
 from torch_geometric.nn import GATv2Conv
 
+from torch_geometric.nn.conv import SAGEConv
+from torch_geometric.data import Data
+from torch import Tensor
+from torch_geometric.nn.dense.linear import Linear
+import torch.nn.functional as F
+from torch_geometric.nn import global_add_pool, global_mean_pool, global_max_pool, GlobalAttention, Set2Set
+
+NUM_GRAPH_TOKENS = 5
+
+class SAGEConv(SAGEConv):
+    def __init__(self, in_channels, out_channels: int, aggr = "mean", normalize: bool = False, root_weight: bool = True, project: bool = False, bias: bool = True, edge_dim=None, **kwargs):
+        super().__init__(in_channels, out_channels, aggr, normalize, root_weight, project, bias, **kwargs)
+        if edge_dim is not None:
+            print("use edge")
+            self.lin_edge = Linear(edge_dim, in_channels, bias=False,
+                                   weight_initializer='glorot')
+            self.lin_edge.reset_parameters()
+        else:
+            self.lin_edge = None
+            print("not use edge")
+
+    def forward(self, x, edge_index, edge_attr=None, size=None):
+
+        if isinstance(x, Tensor):
+            x = (x, x)
+
+        if self.project and hasattr(self, 'lin'):
+            x = (self.lin(x[0]).relu(), x[1])
+
+        if self.lin_edge is not None and edge_attr is not None:
+            edge_attr = self.lin_edge(edge_attr)
+
+        # propagate_type: (x: OptPairTensor)
+        out = self.propagate(edge_index, x=x, size=size)
+        out = self.lin_l(out)
+
+        x_r = x[1]
+        if self.root_weight and x_r is not None:
+            out = out + self.lin_r(x_r)
+
+        if self.normalize:
+            out = F.normalize(out, p=2., dim=-1)
+
+        return out
+    
+    def message(self, x_j, edge_attr=None):
+        if edge_attr is not None:
+            return x_j + edge_attr
+        else:
+            return x_j
+
+class GraphSAGE(torch.nn.Module):
+    def __init__(self, in_channels, hidden_channels, out_channels, n_layers, num_proj_hidden, activation, dropout, graph_pooling='sum', edge_dim=None, gnn_type='sage'):
+        super().__init__()
+
+        self.n_layers = n_layers
+        self.n_hidden = hidden_channels
+        self.n_classes = out_channels
+        self.convs = torch.nn.ModuleList()
+        if gnn_type == 'sage':
+            gnn_conv = SAGEConv
+        # elif gnn_type == "gat":
+        #     gnn_conv = GATConv
+        # elif gnn_type == 'gcn':
+        #     gnn_conv = GCNConv
+
+        if n_layers > 1:
+            self.convs.append(gnn_conv(in_channels, hidden_channels))
+            for i in range(1, n_layers - 1):
+                self.convs.append(gnn_conv(hidden_channels, hidden_channels))
+            self.convs.append(gnn_conv(hidden_channels, out_channels))
+        else:
+            self.convs.append(gnn_conv(in_channels, out_channels))
+
+        # non-linear layer for contrastive loss
+        self.fc1 = torch.nn.Linear(out_channels, num_proj_hidden)
+        self.fc2 = torch.nn.Linear(num_proj_hidden, out_channels)
+
+        self.dropout = dropout
+        self.activation = activation
+
+        #Different kind of graph pooling
+        if graph_pooling == "sum":
+            self.pool = global_add_pool
+        elif graph_pooling == "mean":
+            self.pool = global_mean_pool
+        elif graph_pooling == "max":
+            self.pool = global_max_pool
+        # elif graph_pooling == "attention":
+        #     if self.JK == "concat":
+        #         self.pool = GlobalAttention(gate_nn = torch.nn.Linear((self.num_layer + 1) * emb_dim, 1))
+        #     else:
+        #         self.pool = GlobalAttention(gate_nn = torch.nn.Linear(emb_dim, 1))
+        # elif graph_pooling[:-1] == "set2set":
+        #     set2set_iter = int(graph_pooling[-1])
+        #     if self.JK == "concat":
+        #         self.pool = Set2Set((self.num_layer + 1) * emb_dim, set2set_iter)
+        #     else:
+        #         self.pool = Set2Set(emb_dim, set2set_iter)
+
+    def forward(self, x, edge_index, edge_attr=None, batch=None):
+        for i, conv in enumerate(self.convs):
+            # x = conv(x, edge_index, edge_attr=edge_attr)
+            x = conv(x, edge_index)
+
+            if i < len(self.convs) - 1:
+                x = self.activation(x)
+                x = F.dropout(x, p=self.dropout, training=self.training)
+        
+        if batch is not None:
+            x = self.pool(x, batch)
+
+        return x
+
+    @torch.no_grad()
+    def inference(self, x_all, subgraph_loader, device):
+        pbar = tqdm(total=len(subgraph_loader.dataset) * len(self.convs))
+        pbar.set_description('Evaluating')
+
+        # Compute representations of nodes layer by layer, using *all*
+        # available edges. This leads to faster computation in contrast to
+        # immediately computing the final representations of each batch:
+        for i, conv in enumerate(self.convs):
+            xs = []
+            for batch in subgraph_loader:
+                x = x_all[batch.n_id.to(x_all.device)].to(device)
+                x = conv(x, batch.edge_index.to(device))
+                if i < len(self.convs) - 1:
+                    x = x.relu_()
+                xs.append(x[:batch.batch_size].cpu())
+                pbar.update(batch.batch_size)
+            x_all = torch.cat(xs, dim=0)
+        pbar.close()
+        return x_all
+    
+    def projection(self, z: torch.Tensor) -> torch.Tensor:
+        z = F.elu(self.fc1(z))
+        return self.fc2(z)
+
 class GAT(torch.nn.Module):
     def __init__(self, input_dim, output_dim, hidden_channels, heads=4):
         super(GAT, self).__init__()
@@ -186,7 +325,20 @@ def train_projector(llm_data, node_ids, projector, gnn_node_embeddings, llm_mode
     optimizer.zero_grad()
     
     llm_data["inputs_embeds"] = llm_model_wte(llm_data["input_ids"])
-    llm_data["inputs_embeds"][llm_data["input_ids"] == LLM_GNN_TOKEN_ID] = projector(gnn_node_embeddings[node_ids])
+    
+    # Replace GNN tokens with GNN node embeddings. projector outputs NUM_GRAPH_TOKENS * hidden_size, so have to split it into NUM_GRAPH_TOKENS parts
+    
+    proj_out = projector(gnn_node_embeddings[node_ids])
+    proj_out = proj_out.view(-1, NUM_GRAPH_TOKENS, proj_out.shape[1] // NUM_GRAPH_TOKENS) # Split into NUM_GRAPH_TOKENS parts
+    
+    # reshape into (batch_size * num_tokens, hidden_size)
+    proj_out = proj_out.view(-1, proj_out.shape[-1])
+
+    mask = llm_data["input_ids"] == LLM_GNN_TOKEN_ID
+    batch_idx, token_idx = mask.nonzero(as_tuple=True)
+    llm_data["inputs_embeds"][batch_idx, token_idx] = proj_out # Replace GNN tokens with GNN node embeddings
+    
+    # llm_data["inputs_embeds"][llm_data["input_ids"] == LLM_GNN_TOKEN_ID] = projector(gnn_node_embeddings[node_ids])
 
     del llm_data["input_ids"]
 
@@ -201,7 +353,16 @@ def test_projector(llm_data, node_ids, projector, gnn_node_embeddings, llm_model
     projector.requires_grad_(False)
 
     llm_data["inputs_embeds"] = llm_model_wte(llm_data["input_ids"])
-    llm_data["inputs_embeds"][llm_data["input_ids"] == LLM_GNN_TOKEN_ID] = projector(gnn_node_embeddings[node_ids])
+    
+    proj_out = projector(gnn_node_embeddings[node_ids])
+    proj_out = proj_out.view(-1, NUM_GRAPH_TOKENS, proj_out.shape[1] // NUM_GRAPH_TOKENS) # Split into NUM_GRAPH_TOKENS parts
+    
+    # reshape into (batch_size * num_tokens, hidden_size)
+    proj_out = proj_out.view(-1, proj_out.shape[-1])
+
+    mask = llm_data["input_ids"] == LLM_GNN_TOKEN_ID
+    batch_idx, token_idx = mask.nonzero(as_tuple=True)
+    llm_data["inputs_embeds"][batch_idx, token_idx] = proj_out # Replace GNN tokens with GNN node embeddings
 
     del llm_data["input_ids"]
 
@@ -251,6 +412,7 @@ if __name__ == "__main__":
     GNN_OPTIM_LR = 0.005
     GNN_OPTIM_WT_DECAY = 5e-4
     GNN_OPTIM_NUM_EPOCHS = 300
+    GNN_LOAD_PRETRAINED = True
 
     LLM_NAME = args.llm_path
     # openai-community/gpt2
@@ -278,12 +440,24 @@ if __name__ == "__main__":
     graph_data = graph_data.to(device)
 
     # Initialize GNN
-    gnn_model = GAT(
-        input_dim=graph_data.x.shape[1],
-        output_dim=len(torch.unique(graph_data.y)),
-        hidden_channels=GNN_HIDDEN_CHANNELS,
-        heads=GNN_NUM_ATTN_HEADS
-    ).to(device)
+    # gnn_model = GAT(
+    #     input_dim=graph_data.x.shape[1],
+    #     output_dim=len(torch.unique(graph_data.y)),
+    #     hidden_channels=GNN_HIDDEN_CHANNELS,
+    #     heads=GNN_NUM_ATTN_HEADS
+    # ).to(device)
+    
+    gnn_model = GraphSAGE(
+            in_channels=graph_data.x.shape[1],
+            hidden_channels=384,
+            out_channels=768,
+            n_layers=2,
+            num_proj_hidden=768,
+            activation=F.relu,
+            dropout=0.5,
+            edge_dim=None,
+            gnn_type='sage'
+        ).to(device)
 
     # Load pretrained GNN or train from scratch
     if not LOAD_IF_SAVED or not os.path.isfile(f"../saved_models/cora_gnn_seed{SEED}.pth"):
@@ -343,7 +517,7 @@ if __name__ == "__main__":
     gnn_model.eval()
     gnn_model.requires_grad_(False)
     with torch.no_grad():
-        gnn_node_embeddings = gnn_model.hidden_state(graph_data)
+        gnn_node_embeddings = gnn_model(graph_data.x, graph_data.edge_index)
 
     # Initialize LLM
     llm_model = AutoModelForCausalLM.from_pretrained(LLM_NAME, device_map="auto")
@@ -358,10 +532,8 @@ if __name__ == "__main__":
 
     LLM_GNN_TOKEN_ID = len(llm_tokenizer)-1
 
-    llm_prompt = f"Given the representation of a paper: <GNN>, with the following information:\nTitle: <TITLE>\nAbstract: <ABSTRACT>\nanswer the question: Which subcategory does this paper belong to? Please directly give the most likely answer from the following subcategories: theory, reinforcement learning, genetic algorithms, neural networks, probabilistic methods, case based, rule learning.\nAnswer: "
+    llm_prompt = f"Given the representation of a paper: {('<GNN>' * NUM_GRAPH_TOKENS)} and with the following information:\nTitle: <TITLE>\nanswer the question: Which subcategory does this paper belong to? Please directly give the most likely answer from the following subcategories: theory, reinforcement learning, genetic algorithms, neural networks, probabilistic methods, case based, rule learning.\nAnswer: "
 
-    llm_model_wte = llm_model.get_input_embeddings()
-    max_class_name_toklen = calculate_max_token_length(llm_tokenizer)
 
     # Initialize projector
     projector = torch.nn.Linear(gnn_node_embeddings.shape[1], llm_model.config.hidden_size).to(device)    
