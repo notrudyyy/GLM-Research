@@ -399,8 +399,8 @@ def test_projector(llm_data, node_ids, projector, gnn_node_embeddings, llm_model
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("seed", help="Seed for random state.", type=int)
-    parser.add_argument("llm_path", help="Path to a HuggingFace model.", type=str)
+    parser.add_argument("--seed", help="Seed for random state.", type=int, default=0)
+    parser.add_argument("--llm_path", help="Path to a HuggingFace model.", type=str, default="openai-community/gpt2")
     args = parser.parse_args()
 
     # Constants
@@ -460,49 +460,49 @@ if __name__ == "__main__":
         ).to(device)
 
     # Load pretrained GNN or train from scratch
-    if not LOAD_IF_SAVED or not os.path.isfile(f"../saved_models/cora_gnn_seed{SEED}.pth"):
-        optimizer = torch.optim.AdamW(
-            gnn_model.parameters(),
-            lr=GNN_OPTIM_LR,
-            # weight_decay=GNN_OPTIM_WT_DECAY
-        )
-        criterion = torch.nn.CrossEntropyLoss()
+    # if not LOAD_IF_SAVED or not os.path.isfile(f"../saved_models/cora_gnn_seed{SEED}.pth"):
+        # optimizer = torch.optim.AdamW(
+        #     gnn_model.parameters(),
+        #     lr=GNN_OPTIM_LR,
+        #     # weight_decay=GNN_OPTIM_WT_DECAY
+        # )
+        # criterion = torch.nn.CrossEntropyLoss()
 
-        def train():
-            gnn_model.train()
-            optimizer.zero_grad()  # Clear gradients.
-            out = gnn_model(graph_data)  # Perform a single forward pass.
-            loss = criterion(out[graph_data.train_mask], graph_data.y[graph_data.train_mask])  # Compute the loss solely based on the training nodes.
-            loss.backward()  # Derive gradients.
-            optimizer.step()  # Update parameters based on gradients.
-            return loss
+        # def train():
+        #     gnn_model.train()
+        #     optimizer.zero_grad()  # Clear gradients.
+        #     out = gnn_model(graph_data)  # Perform a single forward pass.
+        #     loss = criterion(out[graph_data.train_mask], graph_data.y[graph_data.train_mask])  # Compute the loss solely based on the training nodes.
+        #     loss.backward()  # Derive gradients.
+        #     optimizer.step()  # Update parameters based on gradients.
+        #     return loss
 
-        def test(mask):
-            gnn_model.eval()
-            out = gnn_model(graph_data)
+        # def test(mask):
+        #     gnn_model.eval()
+        #     out = gnn_model(graph_data)
             
-            pred = out.argmax(dim=1)  # Use the class with highest probability.
-            correct = pred[mask] == graph_data.y[mask]  # Check against ground-truth labels.
-            acc = int(correct.sum()) / int(mask.sum())  # Derive ratio of correct predictions.
-            return acc
+        #     pred = out.argmax(dim=1)  # Use the class with highest probability.
+        #     correct = pred[mask] == graph_data.y[mask]  # Check against ground-truth labels.
+        #     acc = int(correct.sum()) / int(mask.sum())  # Derive ratio of correct predictions.
+        #     return acc
 
-        best_val_acc = 0.0
-        for epoch in range(1, GNN_OPTIM_NUM_EPOCHS+1):
-            loss = train()
-            val_acc = test(graph_data.val_mask)
-            print(f'Epoch: {epoch:03d}, Loss: {loss:.4f}, Val: {val_acc:.4f}')
-            if val_acc >= best_val_acc:
-                best_val_acc = val_acc
-                print("Best validation acc so far. Saving gnn_model...")
-                # save the gnn_model
-                torch.save(
-                    gnn_model.state_dict(),
-                    f"../saved_models/cora_gnn_seed{SEED}.pth",
-                )
+        # best_val_acc = 0.0
+        # for epoch in range(1, GNN_OPTIM_NUM_EPOCHS+1):
+        #     loss = train()
+        #     val_acc = test(graph_data.val_mask)
+        #     print(f'Epoch: {epoch:03d}, Loss: {loss:.4f}, Val: {val_acc:.4f}')
+        #     if val_acc >= best_val_acc:
+        #         best_val_acc = val_acc
+        #         print("Best validation acc so far. Saving gnn_model...")
+        #         # save the gnn_model
+        #         torch.save(
+        #             gnn_model.state_dict(),
+        #             f"../saved_models/cora_gnn_seed{SEED}.pth",
+        #         )
 
     def test(mask):
         gnn_model.eval()
-        out = gnn_model(graph_data)
+        out = gnn_model(graph_data.x, graph_data.edge_index)
         
         pred = out.argmax(dim=1)  # Use the class with highest probability.
         correct = pred[mask] == graph_data.y[mask]  # Check against ground-truth labels.

@@ -146,7 +146,7 @@ if __name__ == '__main__':
     argparser = argparse.ArgumentParser("multi-gpu training")
     argparser.add_argument('--gpu', type=int, default=0, help="GPU device ID. Use -1 for CPU training")
     argparser.add_argument('--num_epochs', type=int, default=70)
-    argparser.add_argument('--num_runs', type=int, default=2)
+    argparser.add_argument('--num_runs', type=int, default=1)
     argparser.add_argument('--num_hidden', type=int, default=384)
     argparser.add_argument('--num_out', type=int, default=768)
     argparser.add_argument('--num_layers', type=int, default=2)
@@ -169,6 +169,8 @@ if __name__ == '__main__':
     argparser.add_argument('--tau', type=int, default=0.4)
     argparser.add_argument('--gnn_type', type=str, default='sage')
     
+    argparser.add_argument('--seed', type=int, default=0)
+
     args = argparser.parse_args()
 
     fans_out = [int(i) for i in args.fan_out.split(',')]
@@ -192,10 +194,16 @@ if __name__ == '__main__':
     #     n_d = torch_geometric.transforms.AddRemainingSelfLoops()(n_d)
     #     n_ls.append(n_d)
     # data = n_ls[0]
-    dataset = Planetoid(root='/tmp/cora', name='cora', transform=AddRemainingSelfLoops())
-    data = dataset[0]
-    data.x = data.x.type(torch.bfloat16)
-    train_id = data.x
+    #dataset = Planetoid(root='/tmp/cora', name='cora', transform=AddRemainingSelfLoops())
+    #data = dataset[0]
+    #data.x = data.x.type(torch.bfloat16)
+    #train_id = data.x
+
+    with open(f"cora_data_seed{args.seed}.pkl", "rb") as f:
+        data, node_features = pickle.load(f)
+    data = data.to(device)
+    data.x=data.x.type(torch.bfloat16)
+    train_id=data.x
 
     for run in range(args.num_runs):
         print(f"Run {run}")
