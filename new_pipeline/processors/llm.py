@@ -1,0 +1,298 @@
+import re
+import random
+import torch
+
+def get_llm_dataloaders(
+    prompt_modifiers: list[PromptModifier],
+    modality_encoders: dict[str, ModalityEncoder],
+    dataset: dict,
+    batch_size: int,
+    llm_tokenizer,
+    shuffle: bool = True,
+    drop_last: bool = False,
+):
+    # Exactly one of input_data or input_dataloaders must be provided.
+    input_data = dataset.get("input_data", None)
+    input_dataloaders = dataset.get("input_dataloaders", None)
+    if (input_data is None and input_dataloaders is None) or (input_data is not None and input_dataloaders is not None):
+        raise ValueError("Provide exactly one of input_data or input_dataloaders in the dataset.")
+
+    if input_data is not None:
+        train_loader = LLMDataLoader(
+            input_data=input_data,
+            node_mask=input_data.train_mask,
+            instances_features=dataset["instances_features"],
+            get_template=dataset["get_template"],
+            prompt_modifiers=prompt_modifiers,
+            modality_encoders=modality_encoders,
+            batch_size=batch_size,
+            llm_tokenizer=llm_tokenizer,
+            train=True,
+            shuffle=shuffle,
+            drop_last=drop_last,
+        )
+        val_loader = LLMDataLoader(
+            input_data=input_data,
+            node_mask=input_data.val_mask,
+            instances_features=dataset["instances_features"],
+            get_template=dataset["get_template"],
+            prompt_modifiers=prompt_modifiers,
+            modality_encoders=modality_encoders,
+            batch_size=batch_size,
+            llm_tokenizer=llm_tokenizer,
+            train=False,
+            shuffle=False,
+            drop_last=drop_last,
+        )
+        test_loader = LLMDataLoader(
+            input_data=input_data,
+            node_mask=input_data.test_mask,
+            instances_features=dataset["instances_features"],
+            get_template=dataset["get_template"],
+            prompt_modifiers=prompt_modifiers,
+            modality_encoders=modality_encoders,
+            batch_size=batch_size,
+            llm_tokenizer=llm_tokenizer,
+            train=False,
+            shuffle=False,
+            drop_last=drop_last,
+        )
+    else:
+        # In this mode, dataset["input_dataloaders"] is a tuple: (train_loader, val_loader, test_loader)
+        train_loader = LLMDataLoader(
+            input_dataloader=input_dataloaders[0],
+            instances_features=dataset["instances_features"],
+            get_template=dataset["get_template"],
+            prompt_modifiers=prompt_modifiers,
+            modality_encoders=modality_encoders,
+            batch_size=batch_size,
+            llm_tokenizer=llm_tokenizer,
+            train=True,
+            shuffle=shuffle,
+            drop_last=drop_last,
+        )
+        val_loader = LLMDataLoader(
+            input_dataloader=input_dataloaders[1],
+            instances_features=dataset["instances_features"],
+            get_template=dataset["get_template"],
+            prompt_modifiers=prompt_modifiers,
+            modality_encoders=modality_encoders,
+            batch_size=batch_size,
+            llm_tokenizer=llm_tokenizer,
+            train=False,
+            shuffle=False,
+            drop_last=drop_last,
+        )
+        test_loader = LLMDataLoader(
+            input_dataloader=input_dataloaders[2],
+            instances_features=dataset["instances_features"],
+            get_template=dataset["get_template"],
+            prompt_modifiers=prompt_modifiers,
+            modality_encoders=modality_encoders,
+            batch_size=batch_size,
+            llm_tokenizer=llm_tokenizer,
+            train=False,
+            shuffle=False,
+            drop_last=drop_last,
+        )
+
+    return (train_loader, val_loader, test_loader)
+
+
+class LLMDataLoader:
+    def __init__(
+        self,
+        *,
+        # Provide exactly one of the following:
+        input_data=None,
+        input_dataloader=None,
+        # When using input_data, node_mask must also be provided.
+        node_mask=None,
+        instances_features: dict,
+        get_template,
+        prompt_modifiers: list,
+        modality_encoders: dict,
+        batch_size: int,
+        llm_tokenizer,
+        train: bool,
+        shuffle: bool,
+        drop_last: bool,
+    ):
+        if (input_data is None and input_dataloader is None) or (input_data is not None and input_dataloader is not None):
+            raise ValueError("Provide exactly one of input_data or input_dataloader.")
+        if input_data is not None and node_mask is None:
+            raise ValueError("When using input_data, node_mask must be provided.")
+
+        self.input_data = input_data
+        self.input_dataloader = input_dataloader
+        self.node_mask = node_mask  # expected to be either a boolean mask or a list of instance indices
+        self.instances_features = instances_features
+        self.get_template = get_template
+        self.prompt_modifiers = prompt_modifiers
+        self.modality_encoders = modality_encoders
+        self.batch_size = batch_size
+        self.llm_tokenizer = llm_tokenizer
+        self.train = train
+        self.shuffle = shuffle
+        self.drop_last = drop_last
+
+        if self.input_data is not None:
+            if isinstance(self.node_mask, (list, tuple)):
+                self.indices = list(self.node_mask)
+            else:
+                self.indices = torch.nonzero(self.node_mask, as_tuple=False).view(-1).tolist()
+        else:
+            self.indices = None
+
+    def __iter__(self):
+        if self.input_data is not None:
+            indices = self.indices.copy()
+            if self.shuffle:
+                random.shuffle(indices)
+            for i in range(0, len(indices), self.batch_size):
+                batch_indices = indices[i : i + self.batch_size]
+                if self.drop_last and len(batch_indices) < self.batch_size:
+                    continue
+                yield self.process_batch(batch_indices, graph_data=self.input_data)
+        else:
+            batch_accum = []
+            for instance in self.input_dataloader:
+                batch_accum.append(instance)
+                if len(batch_accum) == self.batch_size:
+                    yield self.process_batch_dataloader(batch_accum)
+                    batch_accum = []
+            if batch_accum and not self.drop_last:
+                yield self.process_batch_dataloader(batch_accum)
+
+    def process_batch(self, batch_instance_ids, graph_data=None):
+        """
+        Process a batch of instances.
+        For each instance:
+          - Generate the prompt template via get_template using instance_id.
+          - Apply prompt modifiers.
+          - For each modality, call its encoder. If the modality is "graph", pass graph_data as a named parameter.
+          - Split the template into segments (plain text vs. placeholders) and obtain tokens/embeddings.
+          - Process the answer text.
+          - Merge tokens and embeddings in order.
+          - Pad the batch appropriately.
+        """
+        batch_inputs_ids = []
+        batch_inputs_embeds = []
+        batch_labels = []
+        batch_token_modalities = []
+        
+        # Create modality_ids mapping - dynamically assign IDs to modalities
+        modalities = list(self.modality_encoders.keys()) + ["task", "answer"]
+        modality_ids = {modality: idx for idx, modality in enumerate(modalities)}
+
+        for idx, instance_id in enumerate(batch_instance_ids):
+            template = self.get_template(instance_id=instance_id, instances_features=self.instances_features, llm_tokenizer=self.llm_tokenizer)
+            
+            for modality, mod_dict in template["modalities"].items():
+                if modality == "graph":
+                    self.modality_encoders[modality](mod_dict, llm_tokenizer=self.llm_tokenizer, graph_data=graph_data if not isinstance(graph_data, list) else graph_data[idx])
+                else:
+                    self.modality_encoders[modality](mod_dict, llm_tokenizer=self.llm_tokenizer)
+            
+            for modifier in self.prompt_modifiers:
+                modifier(template, self.llm_tokenizer)
+            
+            pattern = r"(\{[^}]+\})"
+            segments = re.split(pattern, template["template"])
+            merged_tokens = []
+            merged_embeddings_list = []
+            token_modalities = []
+
+            for segment in segments:
+                if re.fullmatch(pattern, segment):
+                    key = segment.strip("{}")
+                    found = False
+                    for modality, mod_dict in template["modalities"].items():
+                        if key in mod_dict:
+                            segment_tokens = mod_dict[key]["tokens"]
+                            merged_tokens.extend(segment_tokens)
+                            merged_embeddings_list.append(mod_dict[key]["embeddings"])
+                            # Add modality ID for each token in this segment
+                            token_modalities.extend([modality_ids[modality]] * len(segment_tokens))
+                            found = True
+                            break
+                    if not found:
+                        raise ValueError(f"Placeholder {segment} not found in any modality dictionaries.")
+                else:
+                    temp_dict = {"text": segment}
+                    text_out = self.modality_encoders["text"](temp_dict, llm_tokenizer=self.llm_tokenizer)
+                    segment_tokens = text_out["tokens"]
+                    merged_tokens.extend(segment_tokens)
+                    merged_embeddings_list.append(text_out["embeddings"])
+                    # Add "task" modality ID for each token in this general text segment
+                    token_modalities.extend([modality_ids["task"]] * len(segment_tokens))
+
+            answer_text = template["answer"]
+            answer_out = self.modality_encoders["text"]({"text": answer_text}, llm_tokenizer=self.llm_tokenizer)
+            if self.train:
+                answer_tokens = answer_out["tokens"]
+                merged_tokens.extend(answer_tokens)
+                merged_embeddings_list.append(answer_out["embeddings"])
+                prompt_length = len(merged_tokens) - len(answer_tokens)
+                labels = [-100] * prompt_length + answer_tokens
+                # Add answer modality ID for answer tokens
+                token_modalities.extend([modality_ids["answer"]] * len(answer_tokens))
+            else:
+                labels = answer_out["tokens"]
+
+            batch_inputs_ids.append(merged_tokens)
+            instance_embeds = torch.cat(merged_embeddings_list, dim=0)
+            batch_inputs_embeds.append(instance_embeds)
+            batch_labels.append(labels)
+            batch_token_modalities.append(token_modalities)
+
+        max_len = max(len(ids) for ids in batch_inputs_ids)
+        pad_result = self.modality_encoders["text"]({"text": self.llm_tokenizer.pad_token}, llm_tokenizer=self.llm_tokenizer)
+        pad_token_id = pad_result["tokens"][0]
+        pad_embedding = pad_result["embeddings"]
+
+        padded_ids = []
+        padded_embeds = []
+        padded_labels = []
+        padded_token_modalities = []
+
+        for ids, embeds, labels, token_mods in zip(batch_inputs_ids, batch_inputs_embeds, batch_labels, batch_token_modalities):
+            pad_length = max_len - len(ids)
+            if self.train:
+                padded_ids.append(ids + [pad_token_id] * pad_length)
+                pad_embeds = pad_embedding.repeat(pad_length, 1)
+                padded_embeds.append(torch.cat([embeds, pad_embeds], dim=0))
+                padded_labels.append(labels + [-100] * pad_length)
+                # Use -1 as the modality ID for padding tokens
+                padded_token_modalities.append(token_mods + [-1] * pad_length)
+            else:
+                padded_ids.append([pad_token_id] * pad_length + ids)
+                pad_embeds = pad_embedding.repeat(pad_length, 1)
+                padded_embeds.append(torch.cat([pad_embeds, embeds], dim=0))
+                padded_labels.append([-100] * pad_length + labels)
+                # Use -1 as the modality ID for padding tokens
+                padded_token_modalities.append([-1] * pad_length + token_mods)
+
+        inputs_ids = torch.tensor(padded_ids)
+        inputs_embeds = torch.stack(padded_embeds)
+        labels_tensor = torch.tensor(padded_labels)
+        token_modalities_tensor = torch.tensor(padded_token_modalities)
+
+        return {
+            "inputs_ids": inputs_ids, 
+            "inputs_embeds": inputs_embeds, 
+            "labels": labels_tensor,
+            "token_modalities": token_modalities_tensor,
+            "modality_ids": modality_ids
+        }
+
+    def process_batch_dataloader(self, batch_accum):
+        """
+        Process a batch from the input_dataloader.
+        Assumes each instance has an attribute 'id' used as the instance identifier.
+        The graph_data here is the batch of instances.
+        """
+        batch_ids = []
+        for instance in batch_accum:
+            batch_ids.append(instance.id)
+        return self.process_batch(batch_ids, graph_data=batch_accum)
