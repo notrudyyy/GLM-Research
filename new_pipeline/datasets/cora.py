@@ -6,9 +6,7 @@ import numpy as np
 import torch_geometric.transforms as T
 
 from collections import Counter
-from transformers import AutoTokenizer
 from torch_geometric import seed_everything
-from torch_geometric.data import Data
 from torch_geometric.datasets import Planetoid
 
 def get_processed_cora(

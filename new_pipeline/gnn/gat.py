@@ -3,13 +3,14 @@ import torch
 import pickle
 import torch.nn.functional as F
 
-from typing import Literal
+from typing import Literal, Callable
 from torch_geometric import seed_everything
 from sklearn.metrics import accuracy_score, roc_auc_score
 from torch_geometric.nn import global_mean_pool, GATv2Conv
+from torch_geometric.data import Data
 
 class GNN(torch.nn.Module):
-    def __init__(self, input_dim, hidden_dim, output_dim, num_heads, task_level: Literal["node", "graph"] = "node"):
+    def __init__(self, input_dim, hidden_dim, output_dim, num_heads, task_level: Literal["node", "graph"], tok_per_node: bool):
         super(GNN, self).__init__()
         self.conv1 = GATv2Conv(input_dim, hidden_dim, heads=num_heads, edge_dim=3)
         self.conv2 = GATv2Conv(
@@ -20,6 +21,7 @@ class GNN(torch.nn.Module):
         )
         self.fc = torch.nn.Linear(hidden_dim * num_heads, output_dim)
         self.task_level = task_level
+        self.tok_per_node = tok_per_node
 
     def forward(self, data, return_attentions=False):
         attention_weights = []
@@ -73,6 +75,8 @@ class GNN(torch.nn.Module):
         x = F.gelu(x)
         x = self.conv3(x, edge_index, edge_attr=data.edge_attr)
         x = F.gelu(x)
+        if self.task_level == "graph" and not self.tok_per_node:
+            x = global_mean_pool(x, batch)
         return x
 
 def eval_criteria(y_true, y_pred, task_level):
@@ -134,7 +138,11 @@ def train_gat_classification(
     n_heads: int = 4,
     models_root: str = "../../models/",
     gpu: int = 0,
+    tok_per_node: bool = True
 ) -> None:
+    """
+    :param tok_per_node: Whether to generate a GNN token per node when task_level is "graph" (Default: `True`)
+    """
     input_data = dataset.get("input_data", None)
     input_dataloaders = dataset.get("input_dataloaders", None)
     task_level = dataset["task_level"]
@@ -150,7 +158,8 @@ def train_gat_classification(
         hidden_dim=h_dim,
         output_dim=out_dim,
         num_heads=n_heads,
-        task_level=task_level
+        task_level=task_level,
+        tok_per_node=tok_per_node
     ).to(device)
 
     optimizer = torch.optim.Adam(model.parameters(), lr=lr)
@@ -245,7 +254,7 @@ def load_gat_classification(
     dataset: dict,
     models_root: str = "../../models/",
     gpu: int = 0,
-) -> GNN:
+) -> Callable[[Data, int], torch.Tensor]:
     dataset_name = dataset["dataset_name"]
 
     model_save_path = os.path.join(models_root, 'gat/')
@@ -262,4 +271,11 @@ def load_gat_classification(
 
     model.load_state_dict(torch.load(os.path.join(model_save_path, f"GAT_{dataset_name}_seed_{seed}.pth")), weights_only=True)
 
-    return model
+    def get_embed(data: Data, instance_id: int):
+        model.eval()
+        out = model(data)
+        if model.task_level == "graph":
+            return out
+        return out[instance_id]
+    
+    return get_embed

@@ -1,13 +1,17 @@
 import re
-import random
 import torch
+import random
+
+from transformers import AutoTokenizer
+from torch_geometric.data import Data
+from torch_geometric.loader import DataLoader
+from encoders.modality_encoder import ModalityEncoder
 
 def get_llm_dataloaders(
-    prompt_modifiers: list[PromptModifier],
     modality_encoders: dict[str, ModalityEncoder],
     dataset: dict,
     batch_size: int,
-    llm_tokenizer,
+    llm_tokenizer: AutoTokenizer,
     shuffle: bool = True,
     drop_last: bool = False,
 ):
@@ -23,7 +27,6 @@ def get_llm_dataloaders(
             node_mask=input_data.train_mask,
             instances_features=dataset["instances_features"],
             get_template=dataset["get_template"],
-            prompt_modifiers=prompt_modifiers,
             modality_encoders=modality_encoders,
             batch_size=batch_size,
             llm_tokenizer=llm_tokenizer,
@@ -36,7 +39,6 @@ def get_llm_dataloaders(
             node_mask=input_data.val_mask,
             instances_features=dataset["instances_features"],
             get_template=dataset["get_template"],
-            prompt_modifiers=prompt_modifiers,
             modality_encoders=modality_encoders,
             batch_size=batch_size,
             llm_tokenizer=llm_tokenizer,
@@ -49,7 +51,6 @@ def get_llm_dataloaders(
             node_mask=input_data.test_mask,
             instances_features=dataset["instances_features"],
             get_template=dataset["get_template"],
-            prompt_modifiers=prompt_modifiers,
             modality_encoders=modality_encoders,
             batch_size=batch_size,
             llm_tokenizer=llm_tokenizer,
@@ -63,7 +64,6 @@ def get_llm_dataloaders(
             input_dataloader=input_dataloaders[0],
             instances_features=dataset["instances_features"],
             get_template=dataset["get_template"],
-            prompt_modifiers=prompt_modifiers,
             modality_encoders=modality_encoders,
             batch_size=batch_size,
             llm_tokenizer=llm_tokenizer,
@@ -75,7 +75,6 @@ def get_llm_dataloaders(
             input_dataloader=input_dataloaders[1],
             instances_features=dataset["instances_features"],
             get_template=dataset["get_template"],
-            prompt_modifiers=prompt_modifiers,
             modality_encoders=modality_encoders,
             batch_size=batch_size,
             llm_tokenizer=llm_tokenizer,
@@ -87,7 +86,6 @@ def get_llm_dataloaders(
             input_dataloader=input_dataloaders[2],
             instances_features=dataset["instances_features"],
             get_template=dataset["get_template"],
-            prompt_modifiers=prompt_modifiers,
             modality_encoders=modality_encoders,
             batch_size=batch_size,
             llm_tokenizer=llm_tokenizer,
@@ -104,16 +102,15 @@ class LLMDataLoader:
         self,
         *,
         # Provide exactly one of the following:
-        input_data=None,
-        input_dataloader=None,
+        input_data: Data = None,
+        input_dataloader: DataLoader = None,
         # When using input_data, node_mask must also be provided.
-        node_mask=None,
-        instances_features: dict,
-        get_template,
-        prompt_modifiers: list,
-        modality_encoders: dict,
+        node_mask: torch.Tensor = None,
+        instances_features: dict[int, dict],
+        get_template: callable[..., str],
+        modality_encoders: dict[str, ModalityEncoder],
         batch_size: int,
-        llm_tokenizer,
+        llm_tokenizer: AutoTokenizer,
         train: bool,
         shuffle: bool,
         drop_last: bool,
@@ -128,7 +125,6 @@ class LLMDataLoader:
         self.node_mask = node_mask  # expected to be either a boolean mask or a list of instance indices
         self.instances_features = instances_features
         self.get_template = get_template
-        self.prompt_modifiers = prompt_modifiers
         self.modality_encoders = modality_encoders
         self.batch_size = batch_size
         self.llm_tokenizer = llm_tokenizer
@@ -169,7 +165,6 @@ class LLMDataLoader:
         Process a batch of instances.
         For each instance:
           - Generate the prompt template via get_template using instance_id.
-          - Apply prompt modifiers.
           - For each modality, call its encoder. If the modality is "graph", pass graph_data as a named parameter.
           - Split the template into segments (plain text vs. placeholders) and obtain tokens/embeddings.
           - Process the answer text.
@@ -190,12 +185,9 @@ class LLMDataLoader:
             
             for modality, mod_dict in template["modalities"].items():
                 if modality == "graph":
-                    self.modality_encoders[modality](mod_dict, llm_tokenizer=self.llm_tokenizer, graph_data=graph_data if not isinstance(graph_data, list) else graph_data[idx])
+                    self.modality_encoders[modality](mod_dict, llm_tokenizer=self.llm_tokenizer, instance_id=instance_id, graph_data=graph_data if not isinstance(graph_data, list) else graph_data[idx])
                 else:
                     self.modality_encoders[modality](mod_dict, llm_tokenizer=self.llm_tokenizer)
-            
-            for modifier in self.prompt_modifiers:
-                modifier(template, self.llm_tokenizer)
             
             pattern = r"(\{[^}]+\})"
             segments = re.split(pattern, template["template"])

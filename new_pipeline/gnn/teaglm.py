@@ -2,7 +2,9 @@ import os
 import torch
 import pickle
 
+from typing import Callable
 from _teaglm.model import GraphSAGE
+from torch_geometric.data import Data
 from _teaglm.train_valid_paper import run
 
 def train_teaglm_classification(
@@ -32,7 +34,7 @@ def load_teaglm_classification(
     llm_str: str,
     models_root: str = "../../models/",
     gpu: int = 0,
-) -> GraphSAGE:
+) -> Callable[[Data, int], torch.Tensor]:
     dataset_name = dataset["dataset_name"]
 
     model_save_path = os.path.join(models_root, 'teaglm/')
@@ -50,4 +52,9 @@ def load_teaglm_classification(
 
     model.load_state_dict(torch.load(os.path.join(model_save_path, f'GraphSAGE_{dataset_name}_{llm_str}_seed_{seed}.pth'), weights_only=True))
 
-    return model
+    def get_embed(data: Data, instance_id: int):
+        model.eval()
+        out = model(data.x, data.edge_index)
+        return out[instance_id]
+
+    return get_embed
