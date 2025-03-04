@@ -1,101 +1,20 @@
 import re
 import torch
 import random
+import dataclasses
 
 from transformers import AutoTokenizer
 from torch_geometric.data import Data
 from torch_geometric.loader import DataLoader
 from encoders.modality_encoder import ModalityEncoder
 
-def get_llm_dataloaders(
-    modality_encoders: dict[str, ModalityEncoder],
-    dataset: dict,
-    batch_size: int,
-    llm_tokenizer: AutoTokenizer,
-    shuffle: bool = True,
-    drop_last: bool = False,
-):
-    # Exactly one of input_data or input_dataloaders must be provided.
-    input_data = dataset.get("input_data", None)
-    input_dataloaders = dataset.get("input_dataloaders", None)
-    if (input_data is None and input_dataloaders is None) or (input_data is not None and input_dataloaders is not None):
-        raise ValueError("Provide exactly one of input_data or input_dataloaders in the dataset.")
-
-    if input_data is not None:
-        train_loader = LLMDataLoader(
-            input_data=input_data,
-            node_mask=input_data.train_mask,
-            instances_features=dataset["instances_features"],
-            get_template=dataset["get_template"],
-            modality_encoders=modality_encoders,
-            batch_size=batch_size,
-            llm_tokenizer=llm_tokenizer,
-            train=True,
-            shuffle=shuffle,
-            drop_last=drop_last,
-        )
-        val_loader = LLMDataLoader(
-            input_data=input_data,
-            node_mask=input_data.val_mask,
-            instances_features=dataset["instances_features"],
-            get_template=dataset["get_template"],
-            modality_encoders=modality_encoders,
-            batch_size=batch_size,
-            llm_tokenizer=llm_tokenizer,
-            train=False,
-            shuffle=False,
-            drop_last=drop_last,
-        )
-        test_loader = LLMDataLoader(
-            input_data=input_data,
-            node_mask=input_data.test_mask,
-            instances_features=dataset["instances_features"],
-            get_template=dataset["get_template"],
-            modality_encoders=modality_encoders,
-            batch_size=batch_size,
-            llm_tokenizer=llm_tokenizer,
-            train=False,
-            shuffle=False,
-            drop_last=drop_last,
-        )
-    else:
-        # In this mode, dataset["input_dataloaders"] is a tuple: (train_loader, val_loader, test_loader)
-        train_loader = LLMDataLoader(
-            input_dataloader=input_dataloaders[0],
-            instances_features=dataset["instances_features"],
-            get_template=dataset["get_template"],
-            modality_encoders=modality_encoders,
-            batch_size=batch_size,
-            llm_tokenizer=llm_tokenizer,
-            train=True,
-            shuffle=shuffle,
-            drop_last=drop_last,
-        )
-        val_loader = LLMDataLoader(
-            input_dataloader=input_dataloaders[1],
-            instances_features=dataset["instances_features"],
-            get_template=dataset["get_template"],
-            modality_encoders=modality_encoders,
-            batch_size=batch_size,
-            llm_tokenizer=llm_tokenizer,
-            train=False,
-            shuffle=False,
-            drop_last=drop_last,
-        )
-        test_loader = LLMDataLoader(
-            input_dataloader=input_dataloaders[2],
-            instances_features=dataset["instances_features"],
-            get_template=dataset["get_template"],
-            modality_encoders=modality_encoders,
-            batch_size=batch_size,
-            llm_tokenizer=llm_tokenizer,
-            train=False,
-            shuffle=False,
-            drop_last=drop_last,
-        )
-
-    return (train_loader, val_loader, test_loader)
-
+@dataclasses.dataclass
+class LLMData:
+    inputs_ids: torch.Tensor = None
+    inputs_embeds: torch.Tensor = None
+    labels_tensor: torch.Tensor = None
+    token_modalities: torch.Tensor = None
+    modality_ids: dict[str, int] = None
 
 class LLMDataLoader:
     def __init__(
@@ -160,7 +79,7 @@ class LLMDataLoader:
             if batch_accum and not self.drop_last:
                 yield self.process_batch_dataloader(batch_accum)
 
-    def process_batch(self, batch_instance_ids, graph_data=None):
+    def process_batch(self, batch_instance_ids, graph_data=None) -> LLMData:
         """
         Process a batch of instances.
         For each instance:
@@ -270,13 +189,13 @@ class LLMDataLoader:
         labels_tensor = torch.tensor(padded_labels)
         token_modalities_tensor = torch.tensor(padded_token_modalities)
 
-        return {
-            "inputs_ids": inputs_ids, 
-            "inputs_embeds": inputs_embeds, 
-            "labels": labels_tensor,
-            "token_modalities": token_modalities_tensor,
-            "modality_ids": modality_ids
-        }
+        return LLMData(
+            inputs_ids=inputs_ids, 
+            inputs_embeds=inputs_embeds, 
+            labels_tensor=labels_tensor,
+            token_modalities=token_modalities_tensor,
+            modality_ids=modality_ids
+        )
 
     def process_batch_dataloader(self, batch_accum):
         """
@@ -288,3 +207,92 @@ class LLMDataLoader:
         for instance in batch_accum:
             batch_ids.append(instance.id)
         return self.process_batch(batch_ids, graph_data=batch_accum)
+
+def get_llm_dataloaders(
+    modality_encoders: dict[str, ModalityEncoder],
+    dataset: dict,
+    batch_size: int,
+    llm_tokenizer: AutoTokenizer,
+    shuffle: bool = True,
+    drop_last: bool = False,
+) -> tuple[LLMDataLoader, LLMDataLoader, LLMDataLoader]:
+    # Exactly one of input_data or input_dataloaders must be provided.
+    input_data = dataset.get("input_data", None)
+    input_dataloaders = dataset.get("input_dataloaders", None)
+    if (input_data is None and input_dataloaders is None) or (input_data is not None and input_dataloaders is not None):
+        raise ValueError("Provide exactly one of input_data or input_dataloaders in the dataset.")
+
+    if input_data is not None:
+        train_loader = LLMDataLoader(
+            input_data=input_data,
+            node_mask=input_data.train_mask,
+            instances_features=dataset["instances_features"],
+            get_template=dataset["get_template"],
+            modality_encoders=modality_encoders,
+            batch_size=batch_size,
+            llm_tokenizer=llm_tokenizer,
+            train=True,
+            shuffle=shuffle,
+            drop_last=drop_last,
+        )
+        val_loader = LLMDataLoader(
+            input_data=input_data,
+            node_mask=input_data.val_mask,
+            instances_features=dataset["instances_features"],
+            get_template=dataset["get_template"],
+            modality_encoders=modality_encoders,
+            batch_size=batch_size,
+            llm_tokenizer=llm_tokenizer,
+            train=False,
+            shuffle=False,
+            drop_last=drop_last,
+        )
+        test_loader = LLMDataLoader(
+            input_data=input_data,
+            node_mask=input_data.test_mask,
+            instances_features=dataset["instances_features"],
+            get_template=dataset["get_template"],
+            modality_encoders=modality_encoders,
+            batch_size=batch_size,
+            llm_tokenizer=llm_tokenizer,
+            train=False,
+            shuffle=False,
+            drop_last=drop_last,
+        )
+    else:
+        # In this mode, dataset["input_dataloaders"] is a tuple: (train_loader, val_loader, test_loader)
+        train_loader = LLMDataLoader(
+            input_dataloader=input_dataloaders[0],
+            instances_features=dataset["instances_features"],
+            get_template=dataset["get_template"],
+            modality_encoders=modality_encoders,
+            batch_size=batch_size,
+            llm_tokenizer=llm_tokenizer,
+            train=True,
+            shuffle=shuffle,
+            drop_last=drop_last,
+        )
+        val_loader = LLMDataLoader(
+            input_dataloader=input_dataloaders[1],
+            instances_features=dataset["instances_features"],
+            get_template=dataset["get_template"],
+            modality_encoders=modality_encoders,
+            batch_size=batch_size,
+            llm_tokenizer=llm_tokenizer,
+            train=False,
+            shuffle=False,
+            drop_last=drop_last,
+        )
+        test_loader = LLMDataLoader(
+            input_dataloader=input_dataloaders[2],
+            instances_features=dataset["instances_features"],
+            get_template=dataset["get_template"],
+            modality_encoders=modality_encoders,
+            batch_size=batch_size,
+            llm_tokenizer=llm_tokenizer,
+            train=False,
+            shuffle=False,
+            drop_last=drop_last,
+        )
+
+    return (train_loader, val_loader, test_loader)
