@@ -33,7 +33,7 @@ class GraphLinearEncoder(ModalityEncoder):
         total_num_gnn_toks = projected_embedding.size(0)
         if total_num_gnn_toks > 1:
             space_tokid = llm_tokenizer.encode(" ", add_special_tokens=False)
-            modality_dict["GNN"]["tokens"] = ([-1, space_tokid]*total_num_gnn_toks)[:-1]
+            modality_dict["GNN"]["tokens"] = torch.tensor(([-1, space_tokid]*total_num_gnn_toks)[:-1])
 
             space_embedding = self.llm_embedder(torch.tensor(space_tokid, device=projected_embedding.device))
 
@@ -46,4 +46,5 @@ class GraphLinearEncoder(ModalityEncoder):
 
             modality_dict["GNN"]["embeddings"] = torch.stack(interleaved_embeddings)
         else:
+            modality_dict["GNN"]["tokens"] = torch.tensor([-1])
             modality_dict["GNN"]["embeddings"] = projected_embedding
