@@ -15,6 +15,7 @@ class LLMData:
     labels_tensor: torch.Tensor = None
     token_modalities: torch.Tensor = None
     modality_ids: dict[str, int] = None
+    attention_mask: torch.Tensor = None
 
 class LLMDataLoader:
     def __init__(
@@ -73,17 +74,22 @@ class LLMDataLoader:
         before_str, after_str = template.split("{optim_str}")
 
         # Obtain tokens and embeddings for the before and after parts using the text modality encoder.
-        before_out = self.modality_encoders["text"]({"text": before_str}, llm_tokenizer=self.llm_tokenizer)
-        after_out = self.modality_encoders["text"]({"text": after_str}, llm_tokenizer=self.llm_tokenizer)
-        self.chat_before_ids = before_out["tokens"]
-        self.chat_before_embeds = before_out["embeddings"]
-        self.chat_after_ids = after_out["tokens"]
-        self.chat_after_embeds = after_out["embeddings"]
+        before_out = {"text": before_str}
+        self.modality_encoders["text"](before_out)
+        
+        after_out = {"text": after_str}
+        self.modality_encoders["text"](after_out)
+        
+        self.chat_before_ids = before_out["text"]["tokens"]
+        self.chat_before_embeds = before_out["text"]["embeddings"]
+        self.chat_after_ids = after_out["text"]["tokens"]
+        self.chat_after_embeds = after_out["text"]["embeddings"]
 
         # Compute the pad token id and embedding once using the text modality encoder.
-        pad_result = self.modality_encoders["text"]({"text": self.llm_tokenizer.pad_token}, llm_tokenizer=self.llm_tokenizer)
-        self.pad_token_id = pad_result["tokens"][0]
-        self.pad_embedding = pad_result["embeddings"]
+        pad_result = {"text": self.llm_tokenizer.pad_token}
+        self.modality_encoders["text"](pad_result)
+        self.pad_token_id = pad_result["text"]["tokens"][0]
+        self.pad_embedding = pad_result["text"]["embeddings"]
 
     def __iter__(self):
         if self.input_data is not None:
@@ -136,12 +142,11 @@ class LLMDataLoader:
                 if modality == "graph":
                     self.modality_encoders[modality](
                         mod_dict, 
-                        llm_tokenizer=self.llm_tokenizer, 
                         instance_id=instance_id, 
                         graph_data=graph_data if not isinstance(graph_data, list) else graph_data[idx]
                     )
                 else:
-                    self.modality_encoders[modality](mod_dict, llm_tokenizer=self.llm_tokenizer)
+                    self.modality_encoders[modality](mod_dict)
             
             pattern = r"(\{[^}]+\})"
             segments = re.split(pattern, template["template"])
@@ -165,26 +170,28 @@ class LLMDataLoader:
                     if not found:
                         raise ValueError(f"Placeholder {segment} not found in any modality dictionaries.")
                 else:
-                    temp_dict = {"text": segment}
-                    text_out = self.modality_encoders["text"](temp_dict, llm_tokenizer=self.llm_tokenizer)
-                    segment_tokens = text_out["tokens"]
+                    text_out = {"text": segment}
+                    self.modality_encoders["text"](text_out)
+                    segment_tokens = text_out["text"]["tokens"]
                     merged_tokens.extend(segment_tokens)
-                    merged_embeddings_list.append(text_out["embeddings"])
+                    merged_embeddings_list.append(text_out["text"]["embeddings"])
                     # Add "task" modality ID for each token in this general text segment.
                     token_modalities.extend([modality_ids["task"]] * len(segment_tokens))
 
             answer_text = template["answer"]
-            answer_out = self.modality_encoders["text"]({"text": answer_text}, llm_tokenizer=self.llm_tokenizer)
+            answer_out = {"text": answer_text}
+            self.modality_encoders["text"](answer_out)
             if self.train:
-                answer_tokens = answer_out["tokens"]
+                answer_tokens = answer_out["text"]["tokens"]
                 merged_tokens.extend(answer_tokens)
-                merged_embeddings_list.append(answer_out["embeddings"])
+                merged_embeddings_list.append(answer_out["text"]["embeddings"])
                 prompt_length = len(merged_tokens) - len(answer_tokens)
                 labels = [-100] * prompt_length + answer_tokens
                 # Add answer modality ID for answer tokens.
                 token_modalities.extend([modality_ids["answer"]] * len(answer_tokens))
             else:
-                labels = answer_out["tokens"]
+                labels = answer_out["text"]["tokens"]
+                del answer_out["text"]["embeddings"]
 
             # Prepend and append chat template tokens/embeddings
             if self.chat_before_ids is not None:
@@ -218,7 +225,8 @@ class LLMDataLoader:
                 padded_ids.append([self.pad_token_id] * pad_length + ids)
                 pad_embeds = self.pad_embedding.repeat(pad_length, 1)
                 padded_embeds.append(torch.cat([pad_embeds, embeds], dim=0))
-                padded_labels.append([-100] * pad_length + labels)
+                # Pad with pad_token_id during inference to allow decoding
+                padded_labels.append([self.pad_token_id] * pad_length + labels)
                 # Use -1 as the modality ID for padding tokens
                 padded_token_modalities.append([-1] * pad_length + token_mods)
 
@@ -232,7 +240,8 @@ class LLMDataLoader:
             inputs_embeds=inputs_embeds, 
             labels_tensor=labels_tensor,
             token_modalities=token_modalities_tensor,
-            modality_ids=modality_ids
+            modality_ids=modality_ids,
+            attention_mask=(inputs_ids != self.pad_token_id)
         )
 
     def process_batch_dataloader(self, batch_accum):

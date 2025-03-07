@@ -9,6 +9,8 @@ from collections import Counter
 from torch_geometric import seed_everything
 from torch_geometric.datasets import Planetoid
 
+from cora_evaluator import CoraEvaluator
+
 def get_processed_cora(
     seed: int,
     use_abstract: bool,
@@ -204,6 +206,7 @@ def get_processed_cora(
         "dataset_name": "cora_cls",
         "task_level": "node",
         "get_template": get_template,
+        "evaluator": CoraEvaluator(),
     }
 
 def check_data_quality(graph_data, text_features):

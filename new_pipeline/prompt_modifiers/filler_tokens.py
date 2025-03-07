@@ -29,5 +29,6 @@ class FillerTokens(PromptModifier):
         llm_data.inputs_ids[filler_token_mask] = self.filler_token_id
         llm_data.inputs_embeds[filler_token_mask] = self.filler_token_embed
 
-        filler_token_mask &= (llm_data.labels_tensor != -100)
+        if llm_data.labels_tensor.shape == llm_data.inputs_ids.shape:
+            filler_token_mask &= (llm_data.labels_tensor != -100)
         llm_data.labels_tensor[filler_token_mask] = self.filler_token_id
