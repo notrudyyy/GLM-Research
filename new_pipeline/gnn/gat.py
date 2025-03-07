@@ -192,6 +192,8 @@ def train_gat_classification(
     else:
         criterion = torch.nn.CrossEntropyLoss()
 
+        input_data = input_data.to(device)
+
         def train():
             model.train()
             optimizer.zero_grad()  # Clear gradients.
@@ -233,7 +235,7 @@ def train_gat_classification(
                 return {"metric": "roc_auc", "score": roc_auc_score(input_data.y[mask].numpy(force=True), pred[mask].numpy(force=True))}
 
         # load the best model
-        model.load_state_dict(torch.load(os.path.join(model_save_path, f"GAT_{dataset_name}_seed_{seed}.pth")), weights_only=True)
+        model.load_state_dict(torch.load(os.path.join(model_save_path, f"GAT_{dataset_name}_seed_{seed}.pth"), weights_only=True))
         # evaluate the model
         test_score = test(input_data.test_mask)
         print(f"Final {test_score['metric']}: {test_score['score']}")
@@ -244,7 +246,8 @@ def train_gat_classification(
             "hidden_dim": h_dim,
             "output_dim": out_dim,
             "num_heads": n_heads,
-            "task_level": task_level
+            "task_level": task_level,
+            "tok_per_node": tok_per_node,
         }
         
         pickle.dump(params, f)
@@ -269,7 +272,7 @@ def load_gat_classification(
     
     model = GNN(**params).to(device)
 
-    model.load_state_dict(torch.load(os.path.join(model_save_path, f"GAT_{dataset_name}_seed_{seed}.pth")), weights_only=True)
+    model.load_state_dict(torch.load(os.path.join(model_save_path, f"GAT_{dataset_name}_seed_{seed}.pth"), weights_only=True))
 
     def get_embed(data: Data, instance_id: int):
         model.eval()

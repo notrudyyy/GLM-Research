@@ -1,8 +1,13 @@
 import os
+
+os.environ["CUDA_VISIBLE_DEVICES"] = "2"
+os.environ["HF_HOME"] = "/scratch/anirudh.vempati/hfcache/"
+
 import torch
 from torch.optim import AdamW
 from transformers import AutoModelForCausalLM, AutoTokenizer
 
+from tqdm import tqdm
 from sklearn.metrics import accuracy_score
 
 from new_pipeline.datasets import get_processed_cora
@@ -13,12 +18,12 @@ from new_pipeline.dataloader import get_llm_dataloaders
 # Hyperparameters
 SEED = 42
 USE_ABSTRACT = True
-BATCH_SIZE = 1
+BATCH_SIZE = 4
 GNN_H_DIM = 64
-LLM_NAME = "openai-community/gpt2"
+LLM_NAME = "microsoft/Phi-3.5-mini-instruct"
 GNN_LR = 0.001
 LLM_LR = 0.0001
-N_GNN_EPOCHS = 50
+N_GNN_EPOCHS = 100
 N_LLM_EPOCHS = 5
 N_GNN_TOKS = 8
 GPU = 0
@@ -33,7 +38,7 @@ dataset = get_processed_cora(seed=SEED, use_abstract=USE_ABSTRACT, datasets_root
 
 # Initialize LLM and tokenizer
 llm_tokenizer = AutoTokenizer.from_pretrained(LLM_NAME, trust_remote_code=True, device_map="auto")
-llm_model = AutoModelForCausalLM.from_pretrained(LLM_NAME, trust_remote_code=True, torch_dtype=torch.bfloat16, device_map="auto")
+llm_model = AutoModelForCausalLM.from_pretrained(LLM_NAME, trust_remote_code=True, device_map="auto")
 
 if llm_tokenizer.pad_token is None:
     llm_tokenizer.pad_token = llm_tokenizer.eos_token
@@ -62,11 +67,15 @@ graph_linear_encoder = GraphLinearEncoder(
     llm_tokenizer=llm_tokenizer,
     gnn_model=get_embed,
     llm_hdim=llm_model.config.hidden_size,
-    n_gnn_toks=N_GNN_TOKS
+    n_gnn_toks=N_GNN_TOKS,
+    device=device
 )
+
+text_encoder = TextEncoder(llm_model=llm_model, llm_tokenizer=llm_tokenizer, device=device)
+
 modality_encoders = {
     "graph": graph_linear_encoder,
-    "text": TextEncoder(llm_model=llm_model, llm_tokenizer=llm_tokenizer)
+    "text": text_encoder
 }
 
 # Prepare data loaders
@@ -84,6 +93,10 @@ for encoder in modality_encoders.values():
     encoder.to(device)
 
 llm_model.to(device)
+llm_model.eval()
+llm_model.requires_grad_(False)
+text_encoder.eval()
+text_encoder.requires_grad_(False)
 
 # Optimizer setup
 optimizer = AdamW(graph_linear_encoder.projector.parameters(), lr=LLM_LR)
@@ -99,29 +112,27 @@ if not os.path.exists(projector_save_path):
 best_val_accuracy = 0.0
 
 # Training loop
-def train_llm_epoch(model, dataloader, optimizer, device):
-    model.train()
+def train_llm_epoch(llm_model, dataloader, optimizer, device, epoch):
     total_loss = 0
-    for batch in dataloader:
+    for batch in tqdm(dataloader, f"Epoch {epoch} (Training)"):
         optimizer.zero_grad()
         inputs_embeds = batch.inputs_embeds.to(device)
         attention_mask = batch.attention_mask.to(device)
         labels = batch.labels_tensor.to(device)
 
-        outputs = model(inputs_embeds=inputs_embeds, attention_mask=attention_mask, labels=labels)
+        outputs = llm_model(inputs_embeds=inputs_embeds, attention_mask=attention_mask, labels=labels)
         loss = outputs.loss
         loss.backward()
         optimizer.step()
         total_loss += loss.item()
     return total_loss / len(dataloader)
 
-def evaluate_llm(llm_data_loader, llm_model, llm_tokenizer, cora_evaluator, device):
-    llm_model.eval()
+def evaluate_llm(llm_data_loader, llm_model, llm_tokenizer, cora_evaluator, device, epoch):
     all_preds = []
     all_gts = []
 
     with torch.no_grad():
-        for batch in llm_data_loader:
+        for batch in tqdm(llm_data_loader, f"Epoch {epoch} (Evaluating)"):
             inputs_embeds = batch.inputs_embeds.to(device)
             attention_mask = batch.attention_mask.to(device)
 
@@ -142,8 +153,8 @@ def evaluate_llm(llm_data_loader, llm_model, llm_tokenizer, cora_evaluator, devi
     return accuracy_score(all_gts, all_preds)
 
 for epoch in range(N_LLM_EPOCHS):
-    train_loss = train_llm_epoch(llm_model, train_loader, optimizer, device)
-    val_accuracy = evaluate_llm(val_loader, llm_model, llm_tokenizer, cora_evaluator, device)
+    train_loss = train_llm_epoch(llm_model, train_loader, optimizer, device, epoch)
+    val_accuracy = evaluate_llm(val_loader, llm_model, llm_tokenizer, cora_evaluator, device, epoch)
 
     print(f"Epoch {epoch+1}: Train Loss = {train_loss:.4f}, Validation Accuracy = {val_accuracy:.4f}")
 
@@ -153,7 +164,7 @@ for epoch in range(N_LLM_EPOCHS):
         print(f"Best validation accuracy so far. Saving projector...")
         torch.save(
             graph_linear_encoder.projector.state_dict(),
-            os.path.join(projector_save_path, f"GAT_projector_cora_seed_{SEED}.pth")
+            os.path.join(projector_save_path, f"GAT_projector_{dataset['dataset_name']}_seed_{SEED}_{os.path.basename(LLM_NAME)}.pth")
         )
 
 # Evaluate on test set

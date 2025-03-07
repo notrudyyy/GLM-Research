@@ -2,7 +2,7 @@ import torch
 from torch_geometric.nn import global_add_pool, global_mean_pool, global_max_pool, GlobalAttention, Set2Set
 import torch.nn.functional as F
 from tqdm import tqdm
-from layers import SAGEConv
+from .layers import SAGEConv
 from torch_geometric.nn.conv import GATConv, GCNConv
 
 class GraphSAGE(torch.nn.Module):

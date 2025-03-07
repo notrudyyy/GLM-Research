@@ -9,7 +9,7 @@ from collections import Counter
 from torch_geometric import seed_everything
 from torch_geometric.datasets import Planetoid
 
-from cora_evaluator import CoraEvaluator
+from .cora_evaluator import CoraEvaluator
 
 def get_processed_cora(
     seed: int,
@@ -28,8 +28,9 @@ def get_processed_cora(
     cache_path = os.path.join(datasets_root, "cora_processed_data/")
     if not force_reprocess and os.path.exists(cache_path):
         with open(os.path.join(cache_path, "cora_processed.pkl"), "rb") as f:
-            data, node_features = pickle.load(f)
+            data, nodes_features = pickle.load(f)
     else:
+        os.makedirs(cache_path, exist_ok=True)
         # Load Cora dataset
         dataset = Planetoid(
             os.path.join(datasets_root, 'cora_pyg_data/'),
@@ -43,8 +44,8 @@ def get_processed_cora(
         data = dataset[0]
         
         # First, let's get the original paper IDs
-        path = os.path.join(datasets_root, 'cora_raw_data/cora/')
-        idx_features_labels = np.genfromtxt("{}.content".format(path), dtype=np.dtype(str))
+        path = os.path.join(datasets_root, 'cora_raw_data/cora.content')
+        idx_features_labels = np.genfromtxt(path, dtype=np.dtype(str))
         original_ids = idx_features_labels[:, 0]  # First column contains the paper IDs
         
         # These are the groups of duplicate nodes identified in the original preprocessing
@@ -79,7 +80,7 @@ def get_processed_cora(
         data.num_nodes = mask.sum()
         
         # Get raw text features
-        with open('./Cora/mccallum/cora/papers') as f:
+        with open(os.path.join(datasets_root, 'cora_raw_data/mccallum/cora/papers')) as f:
             lines = f.readlines()
         
         pid_filename = {}
@@ -106,7 +107,7 @@ def get_processed_cora(
             try:
                 if original_id in pid_filename:
                     fn = pid_filename[original_id]
-                    with open(f'./Cora/mccallum/cora/extractions/{fn}') as f:
+                    with open(os.path.join(datasets_root, f'cora_raw_data/mccallum/cora/extractions/{fn}')) as f:
                         lines = f.read().splitlines()
                         title = ''
                         abstract = ''
@@ -197,7 +198,7 @@ def get_processed_cora(
         return {
             "template": template,
             "modalities": modalities,
-            "answer": node_features["answer"]
+            "answer": node_features["class"]
         }
 
     return {

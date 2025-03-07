@@ -3,9 +3,9 @@ import torch
 import pickle
 
 from typing import Callable
-from _teaglm.model import GraphSAGE
+from ._teaglm.model import GraphSAGE
 from torch_geometric.data import Data
-from _teaglm.train_valid_paper import run
+from ._teaglm.train_valid_paper import run
 
 def train_teaglm_classification(
     seed: int,

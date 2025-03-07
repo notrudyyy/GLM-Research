@@ -1,7 +1,7 @@
 from torch_geometric.loader.node_loader import NodeLoader
 import torch
 from copy import deepcopy
-from sampler import NodeNegativeSampler
+from .sampler import NodeNegativeSampler
 from torch_geometric.sampler import (
     NodeSamplerInput,
     SamplerOutput,

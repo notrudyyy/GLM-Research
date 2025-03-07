@@ -12,6 +12,8 @@ cora/Cora
 cora/Cora.zip
 cora/cora_data
 
+/datasets/
+
 *.pth
 *.pkl
 *.pt

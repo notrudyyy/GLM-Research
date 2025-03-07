@@ -6,7 +6,7 @@ import dataclasses
 from transformers import AutoTokenizer
 from torch_geometric.data import Data
 from torch_geometric.loader import DataLoader
-from encoders.modality_encoder import ModalityEncoder
+from .encoders.modality_encoder import ModalityEncoder
 
 @dataclasses.dataclass
 class LLMData:
@@ -27,7 +27,7 @@ class LLMDataLoader:
         # When using input_data, node_mask must also be provided.
         node_mask: torch.Tensor = None,
         instances_features: dict[int, dict],
-        get_template: callable[..., str],
+        get_template,
         modality_encoders: dict[str, ModalityEncoder],
         batch_size: int,
         llm_tokenizer: AutoTokenizer,
@@ -81,15 +81,21 @@ class LLMDataLoader:
         self.modality_encoders["text"](after_out)
         
         self.chat_before_ids = before_out["text"]["tokens"]
-        self.chat_before_embeds = before_out["text"]["embeddings"]
+        self.chat_before_embeds = before_out["text"]["embeddings"].detach()
         self.chat_after_ids = after_out["text"]["tokens"]
-        self.chat_after_embeds = after_out["text"]["embeddings"]
+        self.chat_after_embeds = after_out["text"]["embeddings"].detach()
 
         # Compute the pad token id and embedding once using the text modality encoder.
         pad_result = {"text": self.llm_tokenizer.pad_token}
         self.modality_encoders["text"](pad_result)
         self.pad_token_id = pad_result["text"]["tokens"][0]
-        self.pad_embedding = pad_result["text"]["embeddings"]
+        self.pad_embedding = pad_result["text"]["embeddings"].detach()
+    
+    def __len__(self):
+        if self.input_data is not None:
+            return len(list(range(0, len(self.indices), self.batch_size)))
+        else:
+            return len(self.input_dataloader)
 
     def __iter__(self):
         if self.input_data is not None:
@@ -196,6 +202,10 @@ class LLMDataLoader:
             # Prepend and append chat template tokens/embeddings
             if self.chat_before_ids is not None:
                 merged_tokens = self.chat_before_ids + merged_tokens + self.chat_after_ids
+                if self.train:
+                    labels = [-100] * len(self.chat_before_ids) + labels + [-100] * len(self.chat_after_ids)
+                else:
+                    labels = [self.pad_token_id] * len(self.chat_before_ids) + labels + [self.pad_token_id] * len(self.chat_after_ids)
                 merged_embeddings_list = [self.chat_before_embeds] + merged_embeddings_list + [self.chat_after_embeds]
                 token_modalities = ([modality_ids["chat_before"]] * len(self.chat_before_ids)) + token_modalities + ([modality_ids["chat_after"]] * len(self.chat_after_ids))
 
@@ -288,7 +298,7 @@ def get_llm_dataloaders(
             instances_features=dataset["instances_features"],
             get_template=dataset["get_template"],
             modality_encoders=modality_encoders,
-            batch_size=batch_size,
+            batch_size=1,
             llm_tokenizer=llm_tokenizer,
             train=False,
             shuffle=False,
@@ -300,7 +310,7 @@ def get_llm_dataloaders(
             instances_features=dataset["instances_features"],
             get_template=dataset["get_template"],
             modality_encoders=modality_encoders,
-            batch_size=batch_size,
+            batch_size=1,
             llm_tokenizer=llm_tokenizer,
             train=False,
             shuffle=False,
@@ -324,7 +334,7 @@ def get_llm_dataloaders(
             instances_features=dataset["instances_features"],
             get_template=dataset["get_template"],
             modality_encoders=modality_encoders,
-            batch_size=batch_size,
+            batch_size=1,
             llm_tokenizer=llm_tokenizer,
             train=False,
             shuffle=False,
@@ -335,7 +345,7 @@ def get_llm_dataloaders(
             instances_features=dataset["instances_features"],
             get_template=dataset["get_template"],
             modality_encoders=modality_encoders,
-            batch_size=batch_size,
+            batch_size=1,
             llm_tokenizer=llm_tokenizer,
             train=False,
             shuffle=False,

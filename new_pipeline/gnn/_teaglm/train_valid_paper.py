@@ -6,10 +6,10 @@ import pickle
 import random
 import os
 import torch.nn.functional as F
-from model import GraphSAGE
-from dataloader import NodeNegativeLoader
-from loss.contrastive_loss import ContrastiveLoss, GraceLoss
-from get_pc import get_pc
+from .model import GraphSAGE
+from .dataloader import NodeNegativeLoader
+from .loss.contrastive_loss import ContrastiveLoss, GraceLoss
+from .get_pc import get_pc
 from torch_geometric.data import Data
 
 def seed_everything(seed: int):
