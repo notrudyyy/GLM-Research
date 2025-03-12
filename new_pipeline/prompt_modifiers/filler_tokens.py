@@ -1,9 +1,9 @@
 import torch
 import numpy as np
 
-from dataloader import LLMData
+from new_pipeline.dataloader import LLMData
 from transformers import AutoTokenizer, AutoModelForCausalLM
-from prompt_modifier import PromptModifier
+from .prompt_modifier import PromptModifier
 
 def get_random_llm_tokens_ids(
     llm_tokenizer: AutoTokenizer,

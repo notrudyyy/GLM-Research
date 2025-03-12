@@ -190,10 +190,10 @@ def get_processed_cora(
             },
         }
         if use_abstract:
-            template = "Given the representation of a paper: {GNN} with the following information:\nTitle: {TITLE}\nAbstract: {ABSTRACT}\nanswer the question: Which subcategory does this paper belong to? Please directly give the most likely answer from the following subcategories: theory, reinforcement learning, genetic algorithms, neural networks, probabilistic methods, case based, rule learning.\nAnswer: "
+            template = "Given the representation of a paper: {GNN} with the following information:\nTitle: {TITLE}\nAbstract: {ABSTRACT}\nanswer the question: Which subcategory does this paper belong to? Please only output the most likely answer from the following subcategories and nothing else: theory, reinforcement learning, genetic algorithms, neural networks, probabilistic methods, case based, rule learning.\nAnswer: "
             modalities["text"]["ABSTRACT"] = abstract
         else:
-            template = "Given the representation of a paper: {GNN} with the following information:\nTitle: {TITLE}\nanswer the question: Which subcategory does this paper belong to? Please directly give the most likely answer from the following subcategories: theory, reinforcement learning, genetic algorithms, neural networks, probabilistic methods, case based, rule learning.\nAnswer: "
+            template = "Given the representation of a paper: {GNN} with the following information:\nTitle: {TITLE}\nanswer the question: Which subcategory does this paper belong to? Please only output the most likely answer from the following subcategories and nothing else: theory, reinforcement learning, genetic algorithms, neural networks, probabilistic methods, case based, rule learning.\nAnswer: "
         
         return {
             "template": template,

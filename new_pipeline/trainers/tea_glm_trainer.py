@@ -32,6 +32,7 @@ class TeaGLMTrainer(Trainer):
                 dataset=self.dataset,
                 gpu=self.args.gpu,
                 models_root=self.args.models_root,
+                llm_str=self.llm_name,
             ),
             llm_hdim=self.llm_model.config.hidden_size,
             n_gnn_toks=self.args.n_gnn_toks,
@@ -48,6 +49,15 @@ class TeaGLMTrainer(Trainer):
             "graph": self.graph_linear_encoder,
             "text": self.text_encoder,
         }
+        
+        for encoder in self.modality_encoders.values():
+            encoder.to(self.device)
+
+        self.llm_model.to(self.device)
+        self.llm_model.eval()
+        self.llm_model.requires_grad_(False)
+        self.text_encoder.eval()
+        self.text_encoder.requires_grad_(False)
 
     def _one_step_train(self, dataloader, optimizer, epoch):
         total_loss = 0
@@ -81,7 +91,7 @@ class TeaGLMTrainer(Trainer):
         self.text_encoder.requires_grad_(False)
 
         optimizer = optim_fn(
-            self.graph_linear_encoder.projector.parameters(), lr=self.args.lr
+            self.graph_linear_encoder.projector.parameters(), lr=self.args.llm_lr
         )
 
         projector_save_path = os.path.join(self.args.models_root, "projector/")
@@ -90,7 +100,7 @@ class TeaGLMTrainer(Trainer):
 
         best_val_accuracy = 0.0
 
-        for epoch in range(self.args.epochs):
+        for epoch in range(self.args.n_llm_epochs):
             train_loss = self._one_step_train(train_loader, optimizer, epoch)
             val_accuracy = self.evaluate(val_loader)
 

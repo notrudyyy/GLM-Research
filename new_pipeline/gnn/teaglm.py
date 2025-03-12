@@ -36,6 +36,14 @@ def load_teaglm_classification(
     gpu: int = 0,
 ) -> Callable[[Data, int], torch.Tensor]:
     dataset_name = dataset["dataset_name"]
+    
+    # convert full model name to short name
+    if 'gpt2' in llm_str.lower():
+        llm_str = 'gpt2'
+    elif 'llama' in llm_str.lower():
+        llm_str = 'llama'
+    elif 'phi' in llm_str.lower():
+        llm_str = 'phi'
 
     model_save_path = os.path.join(models_root, 'teaglm/')
 

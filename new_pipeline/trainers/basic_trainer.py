@@ -17,10 +17,14 @@ class BasicTrainer(Trainer):
         train_gat_classification(
             seed=self.args.seed,
             dataset=self.dataset,
-            llm_name=self.llm_name,
+            in_dim=self.dataset["input_data"].x.shape[1],
+            h_dim=self.args.gnn_h_dim,
+            out_dim=len(self.dataset["input_data"].y.unique()),
+            n_epochs=self.args.n_gnn_epochs,
+            lr=self.args.gnn_lr,
+            n_heads=self.args.n_heads,
             gpu=self.args.gpu,
             models_root=self.args.models_root,
-            datasets_root=self.args.datasets_root,
         )
 
     def prepare_modality_encoders(self):
@@ -48,6 +52,15 @@ class BasicTrainer(Trainer):
             "graph": self.graph_linear_encoder,
             "text": self.text_encoder,
         }
+        
+        for encoder in self.modality_encoders.values():
+            encoder.to(self.device)
+
+        self.llm_model.to(self.device)
+        self.llm_model.eval()
+        self.llm_model.requires_grad_(False)
+        self.text_encoder.eval()
+        self.text_encoder.requires_grad_(False)
 
     def _one_step_train(self, dataloader, optimizer, epoch):
         total_loss = 0
@@ -71,17 +84,8 @@ class BasicTrainer(Trainer):
         return total_loss / len(dataloader)
 
     def train(self, train_loader, val_loader, optim_fn):
-        for encoder in self.modality_encoders.values():
-            encoder.to(self.device)
-
-        self.llm_model.to(self.device)
-        self.llm_model.eval()
-        self.llm_model.requires_grad_(False)
-        self.text_encoder.eval()
-        self.text_encoder.requires_grad_(False)
-
         optimizer = optim_fn(
-            self.graph_linear_encoder.projector.parameters(), lr=self.args.lr
+            self.graph_linear_encoder.projector.parameters(), lr=self.args.llm_lr
         )
 
         projector_save_path = os.path.join(self.args.models_root, "projector/")
@@ -90,7 +94,7 @@ class BasicTrainer(Trainer):
 
         best_val_accuracy = 0.0
 
-        for epoch in range(self.args.epochs):
+        for epoch in range(self.args.n_llm_epochs):
             train_loss = self._one_step_train(train_loader, optimizer, epoch)
             val_accuracy = self.evaluate(val_loader)
 

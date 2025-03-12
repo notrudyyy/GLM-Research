@@ -202,7 +202,7 @@ if __name__ == '__main__':
     with open(f"cora_data_seed{args.seed}.pkl", "rb") as f:
         data, node_features = pickle.load(f)
     data = data.to(device)
-    data.x=data.x.type(torch.bfloat16)
+    data.x=data.x.type(torch.float)
     train_id=data.x
 
     for run in range(args.num_runs):
@@ -224,10 +224,10 @@ if __name__ == '__main__':
             edge_dim=None,
             gnn_type=args.gnn_type
         ).to(device)
-        model = model.to(dtype=torch.bfloat16)
+        model = model.to(dtype=torch.float)
         print(model)
 
-        all_principal_component = torch.load('./PCA_1000_pc_llama.pt').to(device, dtype=torch.bfloat16)
+        all_principal_component = torch.load('./PCA_1000_pc_llama.pt').to(device, dtype=torch.float)
 
         if args.use_tp:
             criterion = ContrastiveLoss(args.tau, self_tp=args.self_tp).to(device)

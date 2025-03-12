@@ -25,6 +25,9 @@ def get_pc(
     cache_path = os.path.join(datasets_root, f"teaglm_pca/pca_{n_components}_{llm_str}.pt")
     if not force_reprocess and os.path.exists(cache_path):
         return llm_str, torch.load(cache_path)
+    
+    # create path
+    os.makedirs(os.path.dirname(cache_path), exist_ok=True)
 
     llm = AutoModelForCausalLM.from_pretrained(llm_name, device_map="cpu")
 
@@ -44,7 +47,8 @@ def get_pc(
 
     components = pca.components_
 
-    components_float16 = components.astype(np.float16)
+    components_float16 = components
+    # components_float16 = components.astype(np.float)
 
     tensor_components_float16 = torch.tensor(components_float16)
     torch.save(tensor_components_float16, cache_path)

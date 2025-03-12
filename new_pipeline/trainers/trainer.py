@@ -3,6 +3,7 @@ from sklearn.metrics import accuracy_score
 import torch
 from tqdm import tqdm
 from transformers import AutoModelForCausalLM, AutoTokenizer
+import json
 
 
 class Trainer:
@@ -26,7 +27,24 @@ class Trainer:
         self.modality_encoders = None
         self.graph_linear_encoder = None
         self.text_encoder = None
-        self.evaluator = None
+        self.evaluator = self.dataset["evaluator"]
+        
+    def get_model_layer_names(self):
+        layer_names = []
+
+        # # GNN layers
+        # for key in self.graph_linear_encoder.gnn_model.state_dict().keys():
+        #     print(key)
+
+        # Projector layers
+        for name, _ in self.graph_linear_encoder.projector.named_modules():
+            layer_names.append(f"projector.{name}")
+
+        # LLM layers
+        for name, _ in self.llm_model.named_modules():
+            layer_names.append(f"llm_model.{name}")
+
+        return layer_names
 
     def train_gnn(self):
         pass
@@ -43,31 +61,65 @@ class Trainer:
             ),
         )
 
+    # @torch.compile
+    def generate(self, inputs_embeds):
+        # Cache the embedding layer outside the loop.
+        embedding_layer = self.llm_model.get_input_embeddings()
+
+        # First forward pass with full input embeddings.
+        outputs = self.llm_model(
+            inputs_embeds=inputs_embeds,
+            past_key_values=None,
+            use_cache=True,
+        )
+        past_key_values = outputs.past_key_values
+        next_token_logits = outputs.logits[:, -1, :]
+        next_token_id = next_token_logits.argmax(dim=-1, keepdim=True)
+
+        generated_tokens = [next_token_id]
+
+        # For subsequent iterations, only process the newly generated token.
+        current_token_embedding = embedding_layer(next_token_id)
+
+        # Loop from 1 to max tokens.
+        for _ in range(1, self.evaluator.max_class_toklen(self.llm_tokenizer)):
+            outputs = self.llm_model(
+                inputs_embeds=current_token_embedding,
+                past_key_values=past_key_values,
+                use_cache=True,
+            )
+            past_key_values = outputs.past_key_values
+            next_token_logits = outputs.logits[:, -1, :]
+            next_token_id = next_token_logits.argmax(dim=-1, keepdim=True)
+            generated_tokens.append(next_token_id)
+
+            # Get embedding for next token.
+            current_token_embedding = embedding_layer(next_token_id)
+
+        # Concatenate generated token ids.
+        generated_sequence = torch.cat(generated_tokens, dim=1)
+        return generated_sequence
+
     def evaluate(self, dataloader):
         all_preds = []
         all_gts = []
 
-        evaluator = self.dataset["evaluator"]
-
         with torch.no_grad():
             for batch in tqdm(dataloader, desc="Evaluating"):
                 inputs_embeds = batch.inputs_embeds.to(self.device)
-                attention_mask = batch.attention_mask.to(self.device)
+                outputs = self.generate(inputs_embeds)
 
-                outputs = self.llm_model.generate(
-                    inputs_embeds=inputs_embeds,
-                    attention_mask=attention_mask,
-                    max_new_tokens=evaluator.max_class_toklen(self.llm_tokenizer) + 1,
-                    min_new_tokens=1,
-                    do_sample=True,
-                    temperature=0.7,
-                    pad_token_id=self.llm_tokenizer.pad_token_id,
-                    eos_token_id=self.llm_tokenizer.eos_token_id,
-                )
+                preds, gts = self.evaluator(batch, outputs, self.llm_tokenizer)
+                all_preds.extend(preds)
+                all_gts.extend(gts)
+            
+            output_dir = os.path.join(self.args.output_dir, "predictions")
+            os.makedirs(output_dir, exist_ok=True)
+            output_file = os.path.join(output_dir, "preds_gts.json")
 
-            preds, gts = evaluator(batch, outputs, self.llm_tokenizer)
-            all_preds.extend(preds)
-            all_gts.extend(gts)
+            with open(output_file, "w") as f:
+                json.dump({"preds": self.evaluator.preds, "gts": self.evaluator.gts}, f, indent=4)
+            
         return accuracy_score(all_gts, all_preds)
 
     def train(self, train_loader, val_loader, optim_fn):

@@ -185,7 +185,7 @@ def run(
 
     print("Node Unsupervised")
 
-    data.x = data.x.type(torch.bfloat16)
+    data.x = data.x.type(torch.float)
     train_id = data.x
 
     print(f"Seed {seed}")
@@ -194,22 +194,22 @@ def run(
     data = data.to(device, 'x', 'edge_index')
 
     llm_str, all_principal_component = get_pc(llm_name, datasets_root=datasets_root)
-    all_principal_component = all_principal_component.to(device, dtype=torch.bfloat16)
+    all_principal_component = all_principal_component.to(device, dtype=torch.float)
 
     num_node_features = data.x.shape[1]
     print(num_node_features)
     model = GraphSAGE(
         num_node_features,
-        hidden_channels=all_principal_component.size(1),
-        out_channels=all_principal_component.size(1)//2,
+        hidden_channels=all_principal_component.size(1) // 2,
+        out_channels=all_principal_component.size(1),
         n_layers=num_layers,
-        num_proj_hidden=all_principal_component.size(1)//2,
+        num_proj_hidden=all_principal_component.size(1),
         activation=F.relu,
         dropout=dropout,
         edge_dim=None,
         gnn_type=gnn_type
     ).to(device)
-    model = model.to(dtype=torch.bfloat16)
+    model = model.to(dtype=torch.float)
     print(model)
 
     if use_tp:
@@ -252,10 +252,10 @@ def run(
     with open(os.path.join(model_save_path, f'GraphSAGE_{dataset_name}_{llm_str}_seed_{seed}_model_params.pkl'), "wb") as f:
         params = {
             "in_channels": num_node_features,
-            "hidden_channels": all_principal_component.size(1),
-            "out_channels": all_principal_component.size(1)//2,
+            "hidden_channels": all_principal_component.size(1) // 2,
+            "out_channels": all_principal_component.size(1),
             "n_layers": num_layers,
-            "num_proj_hidden": all_principal_component.size(1)//2,
+            "num_proj_hidden": all_principal_component.size(1),
             "activation": F.relu,
             "dropout": dropout,
             "edge_dim": None,

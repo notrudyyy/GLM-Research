@@ -21,7 +21,7 @@ print(ratio_sum)
 
 components = pca.components_
 
-components_float16 = components.astype(np.float16)
+components_float16 = components.astype(np.float)
 
 tensor_components_float16 = torch.tensor(components_float16)
 torch.save(tensor_components_float16, './PCA_1000_pc_llama.pt')

@@ -1,6 +1,6 @@
 import torch
 
-from dataloader import LLMData
+from new_pipeline.dataloader import LLMData
 
 class PromptModifier:
     def __init__(self, target_modalities: list[str]):

@@ -27,7 +27,7 @@ class GraphLinearEncoder(ModalityEncoder):
         self.space_embedding = self.llm_embedder(torch.tensor(self.space_tokid, device=self.device)).detach()
     
     def forward(self, modality_dict, **kwargs) -> None:
-        graph_data = kwargs["graph_data"]
+        graph_data = kwargs["graph_data"].to(self.device)
         instance_id = kwargs["instance_id"]
         graph_embedding = self.gnn_model(graph_data, instance_id)
         projected_embedding: torch.Tensor = self.projector(graph_embedding)
