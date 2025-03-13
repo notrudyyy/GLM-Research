@@ -17,8 +17,9 @@ class FillerTokens(PromptModifier):
         super().__init__(target_modalities)
         self.filler_token_id = filler_token_id
         # your mother - kavin aravindan, 2022111027
+        
         with torch.no_grad():
-            self.filler_token_embed = llm.get_input_embeddings()(torch.tensor([filler_token_id], dtype=torch.long))
+            self.filler_token_embed = llm.get_input_embeddings()(torch.tensor([filler_token_id], dtype=torch.long).to(llm.device))
 
     def __call__(self, llm_data: LLMData) -> None:
         filler_token_mask = torch.full_like(llm_data.token_modalities, False, dtype=torch.bool)
@@ -29,6 +30,6 @@ class FillerTokens(PromptModifier):
         llm_data.inputs_ids[filler_token_mask] = self.filler_token_id
         llm_data.inputs_embeds[filler_token_mask] = self.filler_token_embed
 
-        if llm_data.labels_tensor.shape == llm_data.inputs_ids.shape:
-            filler_token_mask &= (llm_data.labels_tensor != -100)
-        llm_data.labels_tensor[filler_token_mask] = self.filler_token_id
+        # if llm_data.labels_tensor.shape == llm_data.inputs_ids.shape:
+        #     filler_token_mask &= (llm_data.labels_tensor != -100)
+        # llm_data.labels_tensor[filler_token_mask] = self.filler_token_id

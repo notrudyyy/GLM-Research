@@ -64,12 +64,15 @@ def main(argv):
         drop_last=False,
     )
     
-    trainer.evaluate(test_loader)
+    acc = trainer.evaluate(test_loader)
+    print(f"Test Accuracy: {acc}")
+    
 
     trainer.train(train_loader, val_loader, optim_fn=AdamW)
 
     # Evaluate
     trainer.evaluate(test_loader)
+    print(f"Test Accuracy: {acc}")
 
 if __name__ == "__main__":
     app.run(main)

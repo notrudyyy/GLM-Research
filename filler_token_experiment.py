@@ -21,19 +21,26 @@ flags.DEFINE_integer("n_heads", 4, "Number of GNN heads.")
 flags.DEFINE_float("llm_lr", 0.001, "LLM learning rate.")
 flags.DEFINE_integer("n_gnn_epochs", 100, "Number of GNN epochs.")
 flags.DEFINE_integer("n_llm_epochs", 5, "Number of LLM epochs.")
-flags.DEFINE_integer("n_gnn_toks", 8, "Number of GNN tokens.")
+flags.DEFINE_integer("n_gnn_toks", 5, "Number of GNN tokens.")
 flags.DEFINE_integer("gpu", 0, "GPU.")
 flags.DEFINE_string("models_root", "./models/", "Models root.")
 flags.DEFINE_string("datasets_root", "./datasets/", "Datasets root.")
 flags.DEFINE_string("output_dir", "./output/", "Output directory.")
 flags.DEFINE_string("hf_cache", "/scratch/akshit.sinha/hfcache/", "HF cache.")
+flags.DEFINE_string(
+    "projector_path",
+    "./models/projector/basic_projector_cora_cls_seed_42_Phi-3.5-mini-instruct_n_gnn_toks_8.pth",
+    "Projector path",
+)
+flags.DEFINE_enum("filler_token", "None", ["task", "text", "graph", "None"], "Filler token type.")
+flags.DEFINE_integer("filler_token_id", 24, "Filler token id.")
 
 FLAGS = flags.FLAGS
 
 
 def main(argv):
     os.environ["HF_HOME"] = FLAGS.hf_cache
-    
+
     # Set device
     device = torch.device(
         f"cuda:{FLAGS.gpu}" if torch.cuda.is_available() and FLAGS.gpu >= 0 else "cpu"
@@ -55,6 +62,11 @@ def main(argv):
 
     trainer.prepare_modality_encoders()
 
+    # load projector
+    trainer.graph_linear_encoder.projector.load_state_dict(
+        torch.load(FLAGS.projector_path)
+    )
+
     # Prepare data loaders
     train_loader, val_loader, test_loader = get_llm_dataloaders(
         modality_encoders=trainer.modality_encoders,
@@ -64,35 +76,47 @@ def main(argv):
         shuffle=True,
         drop_last=False,
     )
+
+    if FLAGS.filler_token == "None":
+        # Evaluate
+        acc = trainer.evaluate(test_loader)
+        print(f"Test Accuracy: {acc}")
+        return
     
-    filler_tokeizer = FillerTokens(["text"], filler_token_id=0, llm=trainer.llm_model)
+    filler_tokenizer = FillerTokens(
+        target_modalities=[FLAGS.filler_token], 
+        filler_token_id=FLAGS.filler_token_id,
+        llm=trainer.llm_model,
+    )
     
-    for llm_data in train_loader:
-        print(llm_data)
-        
-        # create a filler token data object
-        filler_data = filler_tokeizer(llm_data)
-
-    # Prepare test data loader with filler data
-
-    test_loader_with_filler = []
-    for llm_data in test_loader:
-        filler_data = filler_tokeizer(llm_data)
-        test_loader_with_filler.append(filler_data)
-        
-        llm_data.inputs_embeds
-
-        
-
-    test_loader_with_filler = LLMDataLoader(test_loader_with_filler, batch_size=FLAGS.batch_size, shuffle=False, drop_last=False)
-    
-
-
     # Evaluate
-    # trainer.evaluate(test_loader)
-    # layer_names = trainer.get_model_layer_names()
-    # for layer_name in layer_names:
-    #     print(layer_name)
+    acc = trainer.evaluate(test_loader, prompt_modifier=filler_tokenizer)
+    print(f"Test Accuracy: {acc}")
+
+    # count = 5
+    # for llm_data in test_loader:
+    #     trainer.generate(llm_data.inputs_embeds)
+    #     if count == 0:
+    #         break
+        
+    #     print(llm_data.inputs_ids)
+
+    #     # create a filler token data object
+    #     filler_tokenizer(llm_data)
+        
+    #     print(llm_data.inputs_ids)
+        
+    #     count -= 1
+        
+    #     gen_tokens = trainer.generate(llm_data.inputs_embeds)
+        
+    #     print(gen_tokens)
+        
+    #     # decode the generated tokens
+    #     decoded = trainer.llm_tokenizer.batch_decode(gen_tokens, skip_special_tokens=True, clean_up_tokenization_spaces=False)
+        
+    #     print(decoded)
+    
 
 if __name__ == "__main__":
     app.run(main)

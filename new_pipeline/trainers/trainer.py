@@ -5,6 +5,8 @@ from tqdm import tqdm
 from transformers import AutoModelForCausalLM, AutoTokenizer
 import json
 
+from new_pipeline.prompt_modifiers import PromptModifier
+
 
 class Trainer:
     def __init__(self, dataset, llm_name, device, args):
@@ -57,7 +59,7 @@ class Trainer:
             self.graph_linear_encoder.projector.state_dict(),
             os.path.join(
                 path,
-                f"{self.args.method}_projector_{self.dataset['dataset_name']}_seed_{self.args.seed}_{os.path.basename(self.llm_name)}.pth",
+                f"{self.args.method}_projector_{self.dataset['dataset_name']}_seed_{self.args.seed}_{os.path.basename(self.llm_name)}_n_gnn_toks_{self.args.n_gnn_toks}.pth",
             ),
         )
 
@@ -100,12 +102,15 @@ class Trainer:
         generated_sequence = torch.cat(generated_tokens, dim=1)
         return generated_sequence
 
-    def evaluate(self, dataloader):
+    def evaluate(self, dataloader, prompt_modifier: PromptModifier = None):
         all_preds = []
         all_gts = []
 
         with torch.no_grad():
             for batch in tqdm(dataloader, desc="Evaluating"):
+                if prompt_modifier is not None:
+                    prompt_modifier(batch)
+                
                 inputs_embeds = batch.inputs_embeds.to(self.device)
                 outputs = self.generate(inputs_embeds)
 

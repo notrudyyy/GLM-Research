@@ -38,7 +38,7 @@ class CoraEvaluator(DatasetEvaluator):
         self.preds.extend(preds)
         self.gts.extend(gts)
         
-        preds = [self.class_to_label[pred.strip('\n').strip()] if pred.strip('\n').strip() in self.class_to_label else -1 for pred in preds]
+        preds = [self.class_to_label[pred.strip('\n').strip().lower()] if pred.strip('\n').strip().lower() in self.class_to_label else -1 for pred in preds]
         gts = [self.class_to_label[gt] for gt in gts]
         
         return preds, gts

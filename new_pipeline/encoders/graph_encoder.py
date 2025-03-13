@@ -25,6 +25,9 @@ class GraphLinearEncoder(ModalityEncoder):
         self.device = device
         self.space_tokid = self.llm_tokenizer.encode(" ", add_special_tokens=False)[0]
         self.space_embedding = self.llm_embedder(torch.tensor(self.space_tokid, device=self.device)).detach()
+        
+    def load_projector(self, path: str) -> None:
+        self.projector.load_state_dict(torch.load(path))
     
     def forward(self, modality_dict, **kwargs) -> None:
         graph_data = kwargs["graph_data"].to(self.device)

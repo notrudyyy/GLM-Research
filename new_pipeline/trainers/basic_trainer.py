@@ -38,7 +38,7 @@ class BasicTrainer(Trainer):
                 models_root=self.args.models_root,
             ),
             llm_hdim=self.llm_model.config.hidden_size,
-            n_gnn_toks=1,  # for base, we only project to 1 token (for now)
+            n_gnn_toks=self.args.n_gnn_toks,  # for base, we only project to 1 token (for now)
             device=self.device,
         )
 
@@ -56,6 +56,7 @@ class BasicTrainer(Trainer):
         for encoder in self.modality_encoders.values():
             encoder.to(self.device)
 
+        self.graph_linear_encoder.projector.to(self.device)
         self.llm_model.to(self.device)
         self.llm_model.eval()
         self.llm_model.requires_grad_(False)
@@ -94,6 +95,8 @@ class BasicTrainer(Trainer):
 
         best_val_accuracy = 0.0
 
+        # set to train mode
+        self.graph_linear_encoder.projector.train()
         for epoch in range(self.args.n_llm_epochs):
             train_loss = self._one_step_train(train_loader, optimizer, epoch)
             val_accuracy = self.evaluate(val_loader)
