@@ -4,7 +4,7 @@ import torch_geometric.nn.functional as F
 from torch_geometric.nn import global_mean_pool
 from torch_geometric.nn import GATv2Conv
 from torch_geometric.nn.nlp.llm import BOS, LLM, MAX_NEW_TOKENS
-
+import pytorch_lightning as pl
 
 class GNN(torch.nn.Module):
     def __init__(
@@ -27,6 +27,7 @@ class GNN(torch.nn.Module):
         self.fc = torch.nn.Linear(hidden_dim * num_heads, output_dim)
         self.task_level = task_level
         self.tok_per_node = tok_per_node
+        self.hidden_channels = hidden_dim
 
     def forward(self, data, return_attentions=False):
         attention_weights = []
@@ -324,6 +325,8 @@ class GLMLite(BaseGLM):
         node_ids: Optional[List[int]] = None,
         context: Optional[Dict[str, str]] = None,
     ):
+        self.llm.eval()
+
         x = self.encode_graph(x, edge_index, batch)
         # filter based on node_ids
         if node_ids:
@@ -369,6 +372,8 @@ class GLMLite(BaseGLM):
         context=None,
         max_out_tokens=MAX_NEW_TOKENS,
     ):
+        self.llm.eval()
+
         x = self.encode_graph(x, edge_index, batch)
         # filter based on node_ids
         if node_ids:
@@ -405,3 +410,25 @@ class GLMLite(BaseGLM):
             outputs,
             skip_special_tokens=True,
         )
+
+class GLMLiteLightningModule(pl.LightningModule):
+    def __init__(self, model, lr=1e-3):
+        super().__init__()
+        self.model = model
+        self.lr = lr
+
+    def forward(self, batch):
+        question, x, edge_index, batch_idx, label = batch
+        return self.model(question, x, edge_index, batch_idx, label)
+
+    def training_step(self, batch, batch_idx):
+        loss = self(batch)
+        self.log("train_loss", loss)
+        return loss
+
+    def configure_optimizers(self):
+        # Only parameters with requires_grad=True will be optimized.
+        optimizer = torch.optim.Adam(
+            filter(lambda p: p.requires_grad, self.model.parameters()), lr=self.lr
+        )
+        return optimizer

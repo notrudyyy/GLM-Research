@@ -1,10 +1,12 @@
 import os
 
 import numpy as np
-from new_new_pipeline.models import GLMLite
+from new_new_pipeline.models import GLMLite, GLMLiteLightningModule
 from new_new_pipeline.datasets import CoraDataset
 from torch_geometric.loader import DataLoader
 from transformers import AutoModelForCausalLM
+import pytorch_lightning as pl
+from torch_geometric.nn.nlp.llm import LLM
 
 def main(_):
     # Set the root directory where your raw and processed data are (update as needed)
@@ -78,7 +80,28 @@ def main(_):
     print("\nData loaders created.")
     
     # Initialize the model
-    llm = AutoModelForCausalLM.from_pretrained("microsoft/Phi-3.5-mini-instruct")
-    llm.to("cuda")
-    model = GLMLite(
+    llm = LLM(
+        model_name="microsoft/Phi-3.5-mini-instruct",
+        num_params=4,
+    )
+    glm = GLMLite(
         llm=llm,
+        gnn_in_channels=dataset.graph_data.x.shape[1],
+        gnn_hidden_channels=64,
+        gnn_out_channels=len(dataset.y.unique()),
+        gnn_num_layers=1,
+        projector_out_channels=llm.config.hidden_size,
+    )
+
+    model = GLMLiteLightningModule(model=glm, lr=1e-3)
+
+    # Freeze LLM parameters.
+    for param in model.model.llm.parameters():
+        param.requires_grad = False
+
+    # Optionally freeze GNN parameters.
+    # for param in model.gnn.parameters():
+    #     param.requires_grad = False
+    
+    trainer = pl.Trainer(max_epochs=3, log_every_n_steps=1)
+    trainer.fit(model=model, train_dataloaders=train_loader, val_dataloaders=val_loader)
