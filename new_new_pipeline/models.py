@@ -1,6 +1,88 @@
-from typing import Dict, List, Optional
+from typing import Dict, List, Literal, Optional
 import torch
+import torch_geometric.nn.functional as F
+from torch_geometric.nn import global_mean_pool
+from torch_geometric.nn import GATv2Conv
 from torch_geometric.nn.nlp.llm import BOS, LLM, MAX_NEW_TOKENS
+
+
+class GNN(torch.nn.Module):
+    def __init__(
+        self,
+        input_dim,
+        hidden_dim,
+        output_dim,
+        num_heads,
+        task_level: Literal["node", "graph"],
+        tok_per_node: bool,
+    ):
+        super(GNN, self).__init__()
+        self.conv1 = GATv2Conv(input_dim, hidden_dim, heads=num_heads, edge_dim=3)
+        self.conv2 = GATv2Conv(
+            hidden_dim * num_heads, hidden_dim, heads=num_heads, edge_dim=3
+        )
+        self.conv3 = GATv2Conv(
+            hidden_dim * num_heads, hidden_dim, heads=num_heads, edge_dim=3
+        )
+        self.fc = torch.nn.Linear(hidden_dim * num_heads, output_dim)
+        self.task_level = task_level
+        self.tok_per_node = tok_per_node
+
+    def forward(self, data, return_attentions=False):
+        attention_weights = []
+        if return_attentions:
+            x, edge_index, edge_attr, batch = (
+                data.x,
+                data.edge_index,
+                data.edge_attr,
+                data.batch,
+            )
+            x, att = self.conv1(
+                x, edge_index, edge_attr=edge_attr, return_attention_weights=True
+            )
+            attention_weights.append(att)
+            x = F.gelu(x)
+            x, att = self.conv2(
+                x, edge_index, edge_attr=edge_attr, return_attention_weights=True
+            )
+            attention_weights.append(att)
+            x = F.gelu(x)
+            x, att = self.conv3(
+                x, edge_index, edge_attr=edge_attr, return_attention_weights=True
+            )
+            attention_weights.append(att)
+            x = F.gelu(x)
+            if self.task_level == "graph":
+                x = global_mean_pool(x, batch)
+
+            return x, attention_weights
+
+        x, edge_index, batch = data.x, data.edge_index, data.batch
+        x = self.conv1(x, edge_index, edge_attr=data.edge_attr)
+        x = F.gelu(x)
+        x = self.conv2(x, edge_index, edge_attr=data.edge_attr)
+        x = F.gelu(x)
+        x = self.conv3(x, edge_index, edge_attr=data.edge_attr)
+        x = F.gelu(x)
+        if self.task_level == "graph":
+            x = global_mean_pool(x, batch)
+        x = self.fc(x)
+        return x
+
+    def hidden_state(self, data):
+        """
+        Returns the hidden states of the model, which is the output of the last GAT layer.
+        """
+        x, edge_index, batch = data.x, data.edge_index, data.batch
+        x = self.conv1(x, edge_index, edge_attr=data.edge_attr)
+        x = F.gelu(x)
+        x = self.conv2(x, edge_index, edge_attr=data.edge_attr)
+        x = F.gelu(x)
+        x = self.conv3(x, edge_index, edge_attr=data.edge_attr)
+        x = F.gelu(x)
+        if self.task_level == "graph" and not self.tok_per_node:
+            x = global_mean_pool(x, batch)
+        return x
 
 
 class BaseGLM(torch.nn.Module):
@@ -40,6 +122,57 @@ class BaseGLM(torch.nn.Module):
             f"  gnn={self.gnn},\n"
             f")"
         )
+
+    def _in_house_generate(self, inputs_embeds, attention_mask, max_length):
+        # Cache the embedding layer outside the loop.
+        embedding_layer = self.llm_generator.get_input_embeddings()
+
+        # First forward pass with full input embeddings.
+        outputs = self.llm_generator(
+            inputs_embeds=inputs_embeds,
+            attention_mask=attention_mask,
+            past_key_values=None,
+            use_cache=True,
+        )
+        past_key_values = outputs.past_key_values
+        next_token_logits = outputs.logits[:, -1, :]
+        next_token_id = next_token_logits.argmax(dim=-1, keepdim=True)
+
+        generated_tokens = [next_token_id]
+
+        # For subsequent iterations, only process the newly generated token.
+        current_token_embedding = embedding_layer(next_token_id)
+
+        # Loop from 1 to max tokens.
+        for _ in range(1, max_length):
+            outputs = self.llm_generator(
+                inputs_embeds=current_token_embedding,
+                attention_mask=attention_mask,
+                past_key_values=past_key_values,
+                use_cache=True,
+            )
+            past_key_values = outputs.past_key_values
+            next_token_logits = outputs.logits[:, -1, :]
+            next_token_id = next_token_logits.argmax(dim=-1, keepdim=True)
+            generated_tokens.append(next_token_id)
+
+            # Get embedding for next token.
+            current_token_embedding = embedding_layer(next_token_id)
+
+        # Concatenate generated token ids.
+        generated_sequence = torch.cat(generated_tokens, dim=1)
+        return generated_sequence
+
+    def generate(self, inputs_embeds, attention_mask, max_length, **kwargs):
+        if "llama" in self.llm.model_name.lower():
+            return self.llm_generator.generate(
+                inputs_embeds=inputs_embeds,
+                attention_mask=attention_mask,
+                max_length=max_length,
+                **kwargs,
+            )
+        else:
+            return self._in_house_generate(inputs_embeds, attention_mask, max_length)
 
     def prepare_projector(self):
         r"""
@@ -146,11 +279,25 @@ class GLMLite(BaseGLM):
     def __init__(
         self,
         llm: LLM,
-        gnn: torch.nn.Module,
+        gnn_in_channels: int,
+        gnn_hidden_channels: int,
+        gnn_out_channels: int,
+        gnn_num_layers: int,
         projector_out_channels: int,
         use_lora: bool = False,
         n_gnn_toks: int = 1,
     ) -> None:
+
+        # create the gnn model. for GLMLite, we use a GAT
+        gnn = GNN(
+            input_dim=gnn_in_channels,
+            hidden_dim=gnn_hidden_channels,
+            output_dim=gnn_out_channels,
+            num_heads=4,
+            task_level="node",
+            tok_per_node=False,
+        )
+
         super().__init__(llm, gnn, use_lora, projector_out_channels, n_gnn_toks)
 
         self.prepare_projector()
@@ -247,7 +394,7 @@ class GLMLite(BaseGLM):
         ) = self.llm._get_embeds(question, con, xs)
 
         with self.llm.autocast_context:
-            outputs = self.llm_generator.generate(
+            outputs = self.generate(
                 inputs_embeds=inputs_embeds,
                 attention_mask=attention_mask,
                 max_length=max_out_tokens,
