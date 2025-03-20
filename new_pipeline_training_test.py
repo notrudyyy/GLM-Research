@@ -105,3 +105,5 @@ def main(_):
     
     trainer = pl.Trainer(max_epochs=3, log_every_n_steps=1)
     trainer.fit(model=model, train_dataloaders=train_loader, val_dataloaders=val_loader)
+
+main("hi")
