@@ -1,10 +1,12 @@
 import os
+import torch
+
+torch.set_float32_matmul_precision('high')
 
 import numpy as np
 from new_new_pipeline.models import GLMLite, GLMLiteLightningModule
-from new_new_pipeline.datasets import CoraDataset
+from new_new_pipeline.datasets import CoraDataset, CoraDatasetCollator
 from torch_geometric.loader import DataLoader
-from transformers import AutoModelForCausalLM
 import pytorch_lightning as pl
 from torch_geometric.nn.nlp.llm import LLM
 
@@ -73,24 +75,30 @@ def main(_):
     
     # create data loaders
     batch_size = 2
-    train_loader = DataLoader(train_dataset, batch_size=batch_size, shuffle=True)
-    val_loader = DataLoader(val_dataset, batch_size=batch_size, shuffle=False)
-    test_loader = DataLoader(test_dataset, batch_size=batch_size, shuffle=False)
+    train_loader = DataLoader(
+        train_dataset,
+        batch_size=batch_size,
+        shuffle=True,
+        collate_fn=CoraDatasetCollator(),
+        num_workers=10,
+    )
+    val_loader = DataLoader(val_dataset, batch_size=1, shuffle=False)
+    test_loader = DataLoader(test_dataset, batch_size=1, shuffle=False)
     
     print("\nData loaders created.")
     
     # Initialize the model
     llm = LLM(
         model_name="microsoft/Phi-3.5-mini-instruct",
-        num_params=4,
+        num_params=2,
     )
     glm = GLMLite(
         llm=llm,
         gnn_in_channels=dataset.graph_data.x.shape[1],
         gnn_hidden_channels=64,
-        gnn_out_channels=len(dataset.y.unique()),
+        gnn_out_channels=len(dataset.graph_data.y.unique()),
         gnn_num_layers=1,
-        projector_out_channels=llm.config.hidden_size,
+        projector_out_channels=llm.llm.config.hidden_size,
     )
 
     model = GLMLiteLightningModule(model=glm, lr=1e-3)
@@ -103,7 +111,7 @@ def main(_):
     # for param in model.gnn.parameters():
     #     param.requires_grad = False
     
-    trainer = pl.Trainer(max_epochs=3, log_every_n_steps=1)
+    trainer = pl.Trainer(max_epochs=3, log_every_n_steps=1, accelerator="gpu", devices=1, strategy="fsdp")
     trainer.fit(model=model, train_dataloaders=train_loader, val_dataloaders=val_loader)
 
 main("hi")

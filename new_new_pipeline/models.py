@@ -221,7 +221,7 @@ class BaseGLM(torch.nn.Module):
         edge_index: torch.Tensor,
         batch: torch.Tensor,
         label: List[str],
-        node_ids: Optional[List[int]] = None,
+        node_id: Optional[List[int]] = None,
         context: Optional[Dict[str, str]] = None,
     ):
         r"""
@@ -233,7 +233,7 @@ class BaseGLM(torch.nn.Module):
             edge_index (torch.Tensor): The edge indices.
             batch (torch.Tensor): The batch vector.
             label (List[str]): The label to predict.
-            node_ids (Optional[List[int]]): The node IDs to use for the prediction. Defaults to None to use all nodes.
+            node_id (Optional[List[int]]): The node IDs to use for the prediction. Defaults to None to use all nodes.
             context (Optional[Dict[str, str]]): The context to use. Defaults to None.
         """
 
@@ -245,7 +245,7 @@ class BaseGLM(torch.nn.Module):
         x: torch.Tensor,
         edge_index: torch.Tensor,
         batch: torch.Tensor,
-        node_ids: Optional[List[int]] = None,
+        node_id: Optional[List[int]] = None,
         context: Optional[Dict[str, str]] = None,
         max_out_tokens: int = MAX_NEW_TOKENS,
     ):
@@ -257,7 +257,7 @@ class BaseGLM(torch.nn.Module):
             x (torch.Tensor): The node features.
             edge_index (torch.Tensor): The edge indices.
             batch (torch.Tensor): The batch vector.
-            node_ids (Optional[List[int]]): The node IDs to use for the prediction. Defaults to None to use all nodes.
+            node_id (Optional[List[int]]): The node IDs to use for the prediction. Defaults to None to use all nodes.
             context (Optional[Dict[str, str]]): The context to use. Defaults to None.
             max_out_tokens (int): The maximum number of tokens to generate.
         """
@@ -322,15 +322,15 @@ class GLMLite(BaseGLM):
         edge_index: torch.Tensor,
         batch: torch.Tensor,
         label: List[str],
-        node_ids: Optional[List[int]] = None,
+        node_id: Optional[List[int]] = None,
         context: Optional[Dict[str, str]] = None,
     ):
         self.llm.eval()
 
         x = self.encode_graph(x, edge_index, batch)
-        # filter based on node_ids
-        if node_ids:
-            x = x[node_ids]
+        # filter based on node_id
+        if node_id:
+            x = x[node_id]
         x = self.projector(x)
         xs = x.split(1, dim=0)  # Split the tensor into n_gnn_toks tensors
 
@@ -368,16 +368,16 @@ class GLMLite(BaseGLM):
         x,
         edge_index,
         batch,
-        node_ids=None,
+        node_id=None,
         context=None,
         max_out_tokens=MAX_NEW_TOKENS,
     ):
         self.llm.eval()
 
         x = self.encode_graph(x, edge_index, batch)
-        # filter based on node_ids
-        if node_ids:
-            x = x[node_ids]
+        # filter based on node_id
+        if node_id:
+            x = x[node_id]
         x = self.projector(x)
         xs = x.split(1, dim=0)
 
@@ -418,8 +418,13 @@ class GLMLiteLightningModule(pl.LightningModule):
         self.lr = lr
 
     def forward(self, batch):
-        question, x, edge_index, batch_idx, label = batch
-        return self.model(question, x, edge_index, batch_idx, label)
+        node_id = None
+        if "node_id" in batch:
+            node_id = batch.node_id
+        context = None
+        if "context" in batch:
+            context = batch.context
+        return self.model(batch.question, batch.x, batch.edge_index, batch.batch, batch.label, node_id, context)
 
     def training_step(self, batch, batch_idx):
         loss = self(batch)

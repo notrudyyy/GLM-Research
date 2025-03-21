@@ -1,14 +1,12 @@
 import os
-from typing import Any, Dict, List, Tuple, no_type_check
+from typing import Any, List
 
 import numpy as np
 import torch
-from torch import Tensor
 from torch_geometric.data.data import BaseData
 from torch_geometric.data.dataset import Dataset
-from tqdm import tqdm
 
-from torch_geometric.data import Data, InMemoryDataset
+from torch_geometric.data import Data, InMemoryDataset, Batch
 from torch_geometric.datasets import Planetoid
 
 
@@ -47,7 +45,7 @@ class CoraDataset(BaseDataset):
         self.preprocessor_llm = preprocessor_llm
 
         self.load(self.processed_paths[1])
-        self.graph_data = torch.load(self.processed_paths[0])
+        self.graph_data = torch.load(self.processed_paths[0], weights_only=False)
 
     @property
     def processed_file_names(self) -> List[str]:
@@ -175,6 +173,7 @@ class CoraDataset(BaseDataset):
                                 question=QUESTION,
                                 context=context,
                                 label=class_names[common_y[current_idx].item()],
+                                node_id=current_idx
                             )
                         )
                 else:
@@ -187,6 +186,7 @@ class CoraDataset(BaseDataset):
                                 "Abstract": "No available abstract",
                             },
                             label=class_names[common_y[current_idx].item()],
+                            node_id=current_idx
                         )
                     )
                 current_idx += 1
@@ -200,9 +200,38 @@ class CoraDataset(BaseDataset):
                             "Abstract": "No available abstract",
                         },
                         label=class_names[common_y[current_idx].item()],
+                        node_id=current_idx
                     )
                 )
                 current_idx += 1
 
         # save data list
         self.save(data_list, self.processed_paths[1])
+    
+    def get(self, idx):
+        # Get the base data object
+        data = super().get(idx)
+        
+        # Add references to the full graph data
+        data.x = self.graph_data.x
+        data.edge_index = self.graph_data.edge_index
+        data.y = self.graph_data.y
+        
+        return data
+
+class CoraDatasetCollator:
+    def __call__(self, data_list):
+        # Get the first item's full graph data
+        x = data_list[0].x
+        edge_index = data_list[0].edge_index
+        y = data_list[0].y
+        
+        # Standard batch collation
+        batch = Batch.from_data_list(data_list)
+        
+        # Add the full graph data just once
+        batch.x = x
+        batch.edge_index = edge_index
+        batch.y = y
+        
+        return batch
