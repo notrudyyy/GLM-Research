@@ -1,10 +1,12 @@
 from typing import Dict, List, Literal, Optional
 import torch
-import torch_geometric.nn.functional as F
+import torch.nn.functional as F
 from torch_geometric.nn import global_mean_pool
 from torch_geometric.nn import GATv2Conv
 from torch_geometric.nn.nlp.llm import BOS, LLM, MAX_NEW_TOKENS
 import pytorch_lightning as pl
+
+from torch_geometric.data import Batch
 
 class GNN(torch.nn.Module):
     def __init__(
@@ -28,6 +30,7 @@ class GNN(torch.nn.Module):
         self.task_level = task_level
         self.tok_per_node = tok_per_node
         self.hidden_channels = hidden_dim
+        self.num_heads = num_heads
 
     def forward(self, data, return_attentions=False):
         attention_weights = []
@@ -35,7 +38,7 @@ class GNN(torch.nn.Module):
             x, edge_index, edge_attr, batch = (
                 data.x,
                 data.edge_index,
-                data.edge_attr,
+                data.edge_attr if hasattr(data, "edge_attr") else None,
                 data.batch,
             )
             x, att = self.conv1(
@@ -94,7 +97,7 @@ class BaseGLM(torch.nn.Module):
         llm (LLM): The language model to use.
         gnn (torch.nn.Module): The graph neural network to use.
         use_lora (bool): Whether to use LORA or not.
-        projector_out_channels (int): The number of output channels of the projector. Equal to the embedding size of the LLM.
+        projector_out_channels (int): The number of output channels of the projector. Should equal the LLM embedding size.
         n_gnn_toks (int): The number of GNN tokens to use in the LLM prompt.
     """
 
@@ -178,92 +181,63 @@ class BaseGLM(torch.nn.Module):
     def prepare_projector(self):
         r"""
         Prepares the projector for the GNN.
+        This method should be implemented by subclasses.
         """
-
         raise NotImplementedError
 
-    def prepare_prompt(
-        self,
-        question: List[str],
-        context: Optional[Dict[str, str]] = None,
-        graph_tokens: Optional[torch.Tensor] = None,
-    ):
-        r"""
-        Prepares the prompt for the LLM.
-
-        Args:
-            question (List[str]): The question to answer.
-            context (Optional[Dict[str, str]]): The context to use. Defaults to None.
-            graph_tokens (Optional[torch.Tensor]): The graph tokens to use, shape (n_gnn_toks, projector_out_channels). Defaults to None.
-        """
-
-        raise NotImplementedError
-
-    def encode_graph(self, x, edge_index, batch):
+    def encode_graph(self, data):
         r"""
         Encodes the graph into a single vector.
-
+        
         Args:
-            x (torch.Tensor): The node features.
-            edge_index (torch.Tensor): The edge indices.
-            batch (torch.Tensor): The batch vector.
-
+            data (Batch): A torch_geometric Batch containing at least 'x', 'edge_index', and 'batch'.
+            
         Returns:
-            torch.Tensor: The encoded graph.
+            torch.Tensor: The encoded graph representation.
         """
-
         raise NotImplementedError
 
-    def forward(
-        self,
-        question: List[str],
-        x: torch.Tensor,
-        edge_index: torch.Tensor,
-        batch: torch.Tensor,
-        label: List[str],
-        node_id: Optional[List[int]] = None,
-        context: Optional[Dict[str, str]] = None,
-    ):
+    def forward(self, data):
         r"""
         Forward pass of the model.
 
-        Args:
-            question (List[str]): The question to answer.
-            x (torch.Tensor): The node features.
-            edge_index (torch.Tensor): The edge indices.
-            batch (torch.Tensor): The batch vector.
-            label (List[str]): The label to predict.
-            node_id (Optional[List[int]]): The node IDs to use for the prediction. Defaults to None to use all nodes.
-            context (Optional[Dict[str, str]]): The context to use. Defaults to None.
-        """
+        Expected keys in the batch:
+            - question: List[str]
+            - x: torch.Tensor (node features)
+            - edge_index: torch.Tensor
+            - batch: torch.Tensor (node-to-graph mapping)
+            - label: List[str]
+            - node_id (optional): List[int]
+            - context (optional): Dict[str, str]
 
+        Args:
+            data (Batch): A Batch object containing all necessary inputs.
+
+        Returns:
+            The model loss (or other training signal).
+        """
         raise NotImplementedError
 
-    def inference(
-        self,
-        question: List[str],
-        x: torch.Tensor,
-        edge_index: torch.Tensor,
-        batch: torch.Tensor,
-        node_id: Optional[List[int]] = None,
-        context: Optional[Dict[str, str]] = None,
-        max_out_tokens: int = MAX_NEW_TOKENS,
-    ):
+    def inference(self, data, max_out_tokens: int = MAX_NEW_TOKENS):
         r"""
         Inference pass of the model.
 
+        Expected keys in the batch:
+            - question: List[str]
+            - x: torch.Tensor (node features)
+            - edge_index: torch.Tensor
+            - batch: torch.Tensor (node-to-graph mapping)
+            - node_id (optional): List[int]
+            - context (optional): Dict[str, str]
+
         Args:
-            question (List[str]): The question to answer.
-            x (torch.Tensor): The node features.
-            edge_index (torch.Tensor): The edge indices.
-            batch (torch.Tensor): The batch vector.
-            node_id (Optional[List[int]]): The node IDs to use for the prediction. Defaults to None to use all nodes.
-            context (Optional[Dict[str, str]]): The context to use. Defaults to None.
+            data (Batch): A Batch object containing the inference inputs.
             max_out_tokens (int): The maximum number of tokens to generate.
+
+        Returns:
+            The decoded output from the language model.
         """
-
         raise NotImplementedError
-
 
 class GLMLite(BaseGLM):
     r"""
@@ -297,60 +271,63 @@ class GLMLite(BaseGLM):
             num_heads=4,
             task_level="node",
             tok_per_node=False,
-        )
+        ).to(llm.device)
 
         super().__init__(llm, gnn, use_lora, projector_out_channels, n_gnn_toks)
 
         self.prepare_projector()
 
     def prepare_projector(self):
-        projector_in_channels = self.gnn.hidden_channels
+        projector_in_channels = self.gnn.hidden_channels*self.gnn.num_heads
         self.projector = torch.nn.Sequential(
             torch.nn.Linear(
                 projector_in_channels, self.projector_out_channels * self.n_gnn_toks
             ),
             torch.nn.Unflatten(-1, (self.n_gnn_toks, self.projector_out_channels)),
-        )
+        ).to(self.llm.device)
 
-    def encode_graph(self, x, edge_index, batch):
-        return self.gnn(x, edge_index, batch)
+    def encode_graph(self, data):
+        return self.gnn.hidden_state(data)
 
     def forward(
         self,
-        question: List[str],
-        x: torch.Tensor,
-        edge_index: torch.Tensor,
-        batch: torch.Tensor,
-        label: List[str],
-        node_id: Optional[List[int]] = None,
-        context: Optional[Dict[str, str]] = None,
+        data: Batch,
     ):
         self.llm.eval()
 
-        x = self.encode_graph(x, edge_index, batch)
+        node_id = data.node_id if hasattr(data, "node_id") else None
+        context = data.context if hasattr(data, "context") else None
+
+        x = self.encode_graph(data)
         # filter based on node_id
-        if node_id:
+        if node_id is not None:
             x = x[node_id]
         x = self.projector(x)
-        xs = x.split(1, dim=0)  # Split the tensor into n_gnn_toks tensors
+        # print(x.shape)
+        xs = [hi.squeeze(0) for hi in x.split(1, dim=0)]
+        # print(xs)
 
         # convert context to text from dict
-        con = ""
-        if context:
-            for key, value in context.items():
-                con += key + ": " + value + "\n"
+        con = []
+        for i in range(len(data.question)):
+            tempcon = ""
+            if context is not None:
+                for key, value in context.items():
+                    tempcon += key + ": " + value[i] + "\n"
+            con.append(tempcon)
 
         # Handle questions without node features:
-        batch_unique = batch.unique()
-        batch_size = len(question)
+        batch_unique = data.batch.unique()
+        batch_size = len(data.question)
         if len(batch_unique) < batch_size:
             xs = [xs[i] if i in batch_unique else None for i in range(batch_size)]
 
+        # print(xs.shape)
         (
             inputs_embeds,
             attention_mask,
             label_input_ids,
-        ) = self.llm._get_embeds(question, con, xs, label)
+        ) = self.llm._get_embeds(data.question, con, xs, data.label)
 
         with self.llm.autocast_context:
             outputs = self.llm_generator(
@@ -362,42 +339,35 @@ class GLMLite(BaseGLM):
 
         return outputs.loss
 
-    def inference(
-        self,
-        question,
-        x,
-        edge_index,
-        batch,
-        node_id=None,
-        context=None,
-        max_out_tokens=MAX_NEW_TOKENS,
-    ):
+    def inference(self, data, max_out_tokens: int = MAX_NEW_TOKENS):
         self.llm.eval()
 
-        x = self.encode_graph(x, edge_index, batch)
-        # filter based on node_id
-        if node_id:
+        # Extract optional fields if they exist.
+        node_id = data.node_id if hasattr(data, "node_id") else None
+        context = data.context if hasattr(data, "context") else None
+        question = data.question
+
+        # Encode the graph using the provided GNN.
+        x = self.encode_graph(data)
+        if node_id is not None:
             x = x[node_id]
         x = self.projector(x)
-        xs = x.split(1, dim=0)
+        xs = x.split(1, dim=0)  # Split into n_gnn_toks tensors
 
-        # convert context to text from dict
+        # Convert context dict to a string, if provided.
         con = ""
         if context:
             for key, value in context.items():
-                con += key + ": " + value + "\n"
+                con += f"{key}: {value}\n"
 
-        # Handle questions without node features:
-        batch_unique = batch.unique()
+        # Ensure that the number of graph tokens aligns with the batch.
+        batch_unique = data.batch.unique()
         batch_size = len(question)
         if len(batch_unique) < batch_size:
             xs = [xs[i] if i in batch_unique else None for i in range(batch_size)]
 
-        (
-            inputs_embeds,
-            attention_mask,
-        ) = self.llm._get_embeds(question, con, xs)
-
+        # Get the inputs for the language model.
+        inputs_embeds, attention_mask = self.llm._get_embeds(question, con, xs)
         with self.llm.autocast_context:
             outputs = self.generate(
                 inputs_embeds=inputs_embeds,
@@ -405,11 +375,7 @@ class GLMLite(BaseGLM):
                 max_length=max_out_tokens,
                 return_dict_in_generate=True,
             )
-
-        return self.llm.tokenizer.batch_decode(
-            outputs,
-            skip_special_tokens=True,
-        )
+        return self.llm.tokenizer.batch_decode(outputs, skip_special_tokens=True)
 
 class GLMLiteLightningModule(pl.LightningModule):
     def __init__(self, model, lr=1e-3):
@@ -418,13 +384,7 @@ class GLMLiteLightningModule(pl.LightningModule):
         self.lr = lr
 
     def forward(self, batch):
-        node_id = None
-        if "node_id" in batch:
-            node_id = batch.node_id
-        context = None
-        if "context" in batch:
-            context = batch.context
-        return self.model(batch.question, batch.x, batch.edge_index, batch.batch, batch.label, node_id, context)
+        return self.model(batch)
 
     def training_step(self, batch, batch_idx):
         loss = self(batch)

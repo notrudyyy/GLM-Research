@@ -9,6 +9,27 @@ from new_new_pipeline.datasets import CoraDataset, CoraDatasetCollator
 from torch_geometric.loader import DataLoader
 import pytorch_lightning as pl
 from torch_geometric.nn.nlp.llm import LLM
+from tqdm import tqdm
+from pytorch_lightning.strategies import FSDPStrategy, DDPStrategy
+from accelerate.hooks import AlignDevicesHook
+
+# https://github.com/Lightning-AI/pytorch-lightning/issues/19731
+# https://github.com/Lightning-AI/pytorch-lightning/discussions/17878
+def remove_hook_from_module(module: torch.nn.Module, recurse=False, hook_cls=AlignDevicesHook):
+
+    if hasattr(module, "_hf_hook") and isinstance(module._hf_hook, hook_cls):
+        module._hf_hook.detach_hook(module)
+        delattr(module, "_hf_hook")
+
+        if hasattr(module, "_old_forward"):
+            module.forward = module._old_forward
+            delattr(module, "_old_forward")
+
+    if recurse:
+        for child in module.children():
+            remove_hook_from_module(child, recurse)
+
+    return module
 
 def main(_):
     # Set the root directory where your raw and processed data are (update as needed)
@@ -92,6 +113,7 @@ def main(_):
         model_name="microsoft/Phi-3.5-mini-instruct",
         num_params=2,
     )
+    remove_hook_from_module(llm, recurse=True)
     glm = GLMLite(
         llm=llm,
         gnn_in_channels=dataset.graph_data.x.shape[1],
@@ -104,14 +126,29 @@ def main(_):
     model = GLMLiteLightningModule(model=glm, lr=1e-3)
 
     # Freeze LLM parameters.
-    for param in model.model.llm.parameters():
+    for param in glm.llm.parameters():
         param.requires_grad = False
 
     # Optionally freeze GNN parameters.
     # for param in model.gnn.parameters():
     #     param.requires_grad = False
     
-    trainer = pl.Trainer(max_epochs=3, log_every_n_steps=1, accelerator="gpu", devices=1, strategy="fsdp")
-    trainer.fit(model=model, train_dataloaders=train_loader, val_dataloaders=val_loader)
+    USE_LIGHTNING = True
+
+    if USE_LIGHTNING:
+        trainer = pl.Trainer(max_epochs=3, log_every_n_steps=1, accelerator="gpu", devices=1, strategy=DDPStrategy(find_unused_parameters=True))
+        trainer.fit(model=model, train_dataloaders=train_loader, val_dataloaders=val_loader)
+    else:
+        optimizer = torch.optim.AdamW([param for param in glm.parameters() if param.requires_grad], lr=1e-3)
+
+        for epoch in range(5):
+            for batch in tqdm(train_loader):
+                optimizer.zero_grad()
+                batch = batch.to(glm.llm.device)
+
+                loss = glm(batch)
+                loss.backward()
+
+                optimizer.step()
 
 main("hi")
