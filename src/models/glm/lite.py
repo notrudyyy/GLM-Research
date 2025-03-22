@@ -112,14 +112,16 @@ class GLMLite(BaseGLM):
         if node_id is not None:
             x = x[node_id]
         x = self.projector(x)
-        xs = x.split(1, dim=0)  # Split into n_gnn_toks tensors
+        xs = [hi.squeeze(0) for hi in x.split(1, dim=0)]
 
         # Convert context dict to a string, if provided.
-        con = ""
-        if context:
-            for key, value in context.items():
-                con += f"{key}: {value}\n"
-
+        con = []
+        for i in range(len(data.question)):
+            tempcon = ""
+            if context is not None:
+                for key, value in context.items():
+                    tempcon += key + ": " + value[i] + "\n"
+            con.append(tempcon)
         # Ensure that the number of graph tokens aligns with the batch.
         batch_unique = data.batch.unique()
         batch_size = len(question)
@@ -127,7 +129,7 @@ class GLMLite(BaseGLM):
             xs = [xs[i] if i in batch_unique else None for i in range(batch_size)]
 
         # Get the inputs for the language model.
-        inputs_embeds, attention_mask = self.llm._get_embeds(question, con, xs)
+        inputs_embeds, attention_mask, _ = self.llm._get_embeds(question, con, xs)
         with self.llm.autocast_context:
             outputs = self.generate(
                 inputs_embeds=inputs_embeds,

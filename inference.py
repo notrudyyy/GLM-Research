@@ -109,8 +109,8 @@ def run_inference(model: BaseGLM, test_loader, evaluator: DatasetEvaluator, num_
 
             # Append the results in JSON-friendly format.
             results.append({
-                "prediction": out_seq if isinstance(out_seq, str) else out_seq.tolist(),
-                "ground_truth": label if isinstance(label, (str, int, float)) else label.tolist()
+                "prediction": out_seq[0],
+                "ground_truth": label[0]
             })
             count += 1
             if count >= num_samples:
