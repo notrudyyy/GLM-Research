@@ -1,0 +1,352 @@
+import os
+import json
+import numpy as np
+import torch
+import pytorch_lightning as pl
+from torch_geometric.loader import DataLoader
+from torch_geometric.nn.nlp.llm import LLM
+from tqdm import tqdm
+from absl import app, flags, logging
+
+# Import project modules
+from src.data.evaluators.evaluator import DatasetEvaluator
+from src.models.glm.base import BaseGLM
+from src.models import GLMLite, GLMLiteLightningModule
+from src.data import CoraDataset, NodeDataLoaderCollator
+from src.utils import remove_hook_from_module, load_llm_params
+
+from pytorch_lightning.strategies import DDPStrategy
+
+# Define command-line flags
+FLAGS = flags.FLAGS
+
+flags.DEFINE_string("method", "glm-lite", "Method to use for training.")
+flags.DEFINE_string("root", "datasets", "Root directory for raw and processed data.")
+flags.DEFINE_integer("batch_size", 2, "Batch size for the training DataLoader.")
+flags.DEFINE_float("lr", 1e-3, "Learning rate for the optimizer.")
+flags.DEFINE_integer("epochs", 3, "Number of epochs for training with Lightning.")
+flags.DEFINE_integer(
+    "manual_epochs", 5, "Number of epochs for manual training (if not using Lightning)."
+)
+flags.DEFINE_bool(
+    "use_lightning", True, "Whether to use PyTorch Lightning for training."
+)
+flags.DEFINE_integer("num_workers", 10, "Number of worker processes for DataLoader.")
+flags.DEFINE_float("train_ratio", 0.6, "Proportion of the dataset to use for training.")
+flags.DEFINE_float(
+    "val_ratio",
+    0.2,
+    "Proportion of the dataset to use for validation (test_ratio is computed as the remainder).",
+)
+flags.DEFINE_string(
+    "accelerator",
+    "gpu",
+    "Accelerator type for PyTorch Lightning (e.g., 'gpu' or 'cpu').",
+)
+flags.DEFINE_string(
+    "strategy",
+    "ddp",
+    "Training strategy (e.g., 'ddp', 'fsdp'). Currently, only 'ddp' is implemented.",
+)
+flags.DEFINE_integer("gnn_hidden_channels", 64, "Number of hidden channels in the GNN.")
+flags.DEFINE_integer("gnn_num_layers", 2, "Number of layers in the GNN.")
+flags.DEFINE_string(
+    "llm_model_name", "microsoft/Phi-3.5-mini-instruct", "Name of the LLM model to use."
+)
+flags.DEFINE_string(
+    "llm_params_file",
+    "llm_params.json",
+    "Path to JSON file containing LLM parameters mapping.",
+)
+flags.DEFINE_string(
+    "logging_level", "INFO", "Logging level: DEBUG, INFO, WARNING, ERROR, or CRITICAL."
+)
+flags.DEFINE_string("save_dir", "models", "Directory to save the model checkpoints")
+
+
+def load_dataset(root: str) -> CoraDataset:
+    """Loads and verifies the dataset.
+
+    Args:
+        root (str): Root directory for the dataset.
+
+    Returns:
+        CoraDataset: The loaded dataset.
+
+    Raises:
+        AssertionError: If processing fails.
+    """
+    try:
+        dataset = CoraDataset(root=root)
+    except AssertionError as error:
+        logging.error("Error during processing: %s", error)
+        logging.error(
+            "Ensure that the raw data exists at the expected location: %s",
+            os.path.join(root, "cora_raw"),
+        )
+        raise
+
+    # Check that the processed files exist
+    graph_file = dataset.processed_paths[0]
+    data_list_file = dataset.processed_paths[1]
+    if not (os.path.exists(graph_file) and os.path.exists(data_list_file)):
+        logging.error("Processing failed: Processed files not found.")
+        raise FileNotFoundError("Processed dataset files are missing.")
+
+    logging.info("Dataset processing successful.")
+    return dataset
+
+
+def split_dataset(dataset):
+    """Splits the dataset into train, validation, and test subsets.
+
+    Args:
+        dataset: The complete dataset.
+        train_ratio (float): Proportion of samples for training.
+        val_ratio (float): Proportion of samples for validation.
+
+    Returns:
+        tuple: train_dataset, val_dataset, test_dataset.
+    """
+    split = dataset.split(seed=FLAGS.seed)
+    train_dataset = [dataset[i] for i in split["train"]]
+    val_dataset = [dataset[i] for i in split["val"]]
+    test_dataset = [dataset[i] for i in split["test"]]
+
+    logging.info(
+        "Dataset split into train: %d, validation: %d, test: %d samples.",
+        len(train_dataset),
+        len(val_dataset),
+        len(test_dataset),
+    )
+
+    return train_dataset, val_dataset, test_dataset
+
+
+def create_dataloaders(
+    train_dataset, val_dataset, test_dataset, batch_size: int, num_workers: int
+):
+    """Creates DataLoader objects for training, validation, and testing.
+
+    Args:
+        train_dataset: Training dataset.
+        val_dataset: Validation dataset.
+        test_dataset: Test dataset.
+        batch_size (int): Batch size for training.
+        num_workers (int): Number of workers for the DataLoader.
+
+    Returns:
+        tuple: train_loader, val_loader, test_loader.
+    """
+    train_loader = DataLoader(
+        train_dataset,
+        batch_size=batch_size,
+        shuffle=True,
+        collate_fn=NodeDataLoaderCollator(),
+        num_workers=num_workers,
+    )
+    val_loader = DataLoader(val_dataset, shuffle=False)
+    test_loader = DataLoader(test_dataset, shuffle=False)
+    logging.info("Data loaders created.")
+    return train_loader, val_loader, test_loader
+
+
+def initialize_model(dataset, lr: float) -> GLMLiteLightningModule:
+    """Initializes the model and Lightning module.
+
+    Args:
+        dataset: The dataset containing graph information.
+        lr (float): Learning rate for training.
+
+    Returns:
+        GLMLiteLightningModule: The initialized model module.
+
+    Raises:
+        ValueError: If the LLM model name is not found in the parameters dictionary.
+    """
+    # Load the LLM parameters mapping from file
+    llm_params = load_llm_params(FLAGS.llm_params_file)
+    if FLAGS.llm_model_name not in llm_params:
+        logging.error(
+            "LLM model name '%s' not found in parameters mapping.", FLAGS.llm_model_name
+        )
+        raise ValueError(
+            f"LLM model name '{FLAGS.llm_model_name}' not found in parameters mapping."
+        )
+
+    llm_num_params = llm_params[FLAGS.llm_model_name]
+    logging.info(
+        "Using LLM model '%s' with %s parameters.", FLAGS.llm_model_name, llm_num_params
+    )
+
+    # Initialize LLM with specified parameters from flags
+    llm = LLM(
+        model_name=FLAGS.llm_model_name,
+        num_params=llm_num_params,
+    )
+    remove_hook_from_module(llm, recurse=True)
+
+    glm = GLMLite(
+        llm=llm,
+        projector_out_channels=llm.llm.config.hidden_size,
+        n_gnn_toks=FLAGS.n_gnn_toks,
+        pretrain_path=f"{FLAGS.save_dir}/{FLAGS.method}/pretrain_{FLAGS.dataset}_seed_{FLAGS.seed}",
+    )
+
+    # Freeze LLM parameters.
+    for param in glm.llm.parameters():
+        param.requires_grad = False
+
+    model = GLMLiteLightningModule(model=glm, lr=lr)
+    # Optionally freeze GNN parameters (uncomment if needed).
+    # for param in model.gnn.parameters():
+    #     param.requires_grad = False
+
+    logging.info("Model initialized and LLM parameters frozen.")
+    return model
+
+
+def train_with_lightning(model, train_loader, val_loader, epochs: int):
+    """Trains the model using PyTorch Lightning.
+
+    Args:
+        model: The Lightning module.
+        train_loader: DataLoader for training data.
+        val_loader: DataLoader for validation data.
+        epochs (int): Number of epochs to train.
+    """
+    strategy = None
+    if FLAGS.strategy.lower() == "ddp":
+        strategy = DDPStrategy(find_unused_parameters=True)
+    # Additional strategies (e.g., FSDP) can be added here based on FLAGS.strategy.
+
+    trainer = pl.Trainer(
+        max_epochs=epochs,
+        log_every_n_steps=1,
+        accelerator=FLAGS.accelerator,
+        devices=1,
+        strategy=strategy,
+    )
+    trainer.fit(model=model, train_dataloaders=train_loader, val_dataloaders=val_loader)
+    logging.info("Training with Lightning completed.")
+
+
+def train_manually(model, glm, train_loader, lr: float, manual_epochs: int):
+    """Trains the model manually without Lightning.
+
+    Args:
+        model: The Lightning module (used for inference if needed).
+        glm: The underlying GLMLite model.
+        train_loader: DataLoader for training data.
+        lr (float): Learning rate for the optimizer.
+        manual_epochs (int): Number of manual training epochs.
+    """
+    optimizer = torch.optim.AdamW(
+        [param for param in glm.parameters() if param.requires_grad], lr=lr
+    )
+    device = next(
+        glm.parameters()
+    ).device  # Assuming model parameters are on the same device
+
+    for epoch in range(manual_epochs):
+        logging.info("Starting epoch %d/%d", epoch + 1, manual_epochs)
+        for batch in tqdm(train_loader):
+            optimizer.zero_grad()
+            batch = batch.to(device)
+            loss = glm(batch)
+            loss.backward()
+            optimizer.step()
+    logging.info("Manual training completed.")
+
+def evaluate(model: BaseGLM, loader, evaluator: DatasetEvaluator):
+    model.eval()
+    preds = []
+    gts = []
+    max_tok_len = evaluator.max_class_toklen(model.llm.tokenizer)
+    with torch.no_grad():
+        for data in loader:
+            data = data.to(model.device)
+            out_seq = model.inference(data, max_out_tokens=max_tok_len)
+            label = data.label
+            
+            pred, gt = evaluator(out_seq, label)
+            preds.extend(pred)
+            gts.extend(gt)
+            
+    # calc accuracy
+    correct = 0
+    total = 0
+    
+    for pred, gt in zip(preds, gts):
+        if pred == gt:
+            correct += 1
+        total += 1
+        
+    accuracy = correct / total
+    
+    return accuracy
+
+    
+
+def main(argv):
+    """Main function to run the training process."""
+    del argv  # Unused.
+
+    # Set logging level from flag
+    numeric_level = getattr(logging, FLAGS.logging_level.upper(), None)
+    if not isinstance(numeric_level, int):
+        raise ValueError("Invalid log level: %s" % FLAGS.logging_level)
+    logging.set_verbosity(numeric_level)
+
+    # Set matmul precision for torch
+    torch.set_float32_matmul_precision("high")
+
+    # Load dataset
+    try:
+        dataset = load_dataset(FLAGS.root)
+    except Exception as e:
+        logging.error("Failed to load dataset: %s", e)
+        return
+
+    # Log dataset info
+    logging.info("Dataset details: %s", dataset)
+    logging.info(
+        "Graph data summary: %d nodes, %d edges",
+        dataset.graph_data.num_nodes,
+        dataset.graph_data.edge_index.shape[1],
+    )
+    try:
+        first_sample = dataset[0]
+        logging.info(
+            "First sample - id: %s, question: %s, label: %s, context: %s",
+            first_sample.id,
+            first_sample.question,
+            first_sample.label,
+            first_sample.context,
+        )
+    except Exception as e:
+        logging.error("Error accessing data list items: %s", e)
+
+    # Split dataset into train, validation, and test subsets
+    train_dataset, val_dataset, test_dataset = split_dataset(
+        dataset, FLAGS.train_ratio, FLAGS.val_ratio
+    )
+
+    # Create data loaders
+    train_loader, val_loader, test_loader = create_dataloaders(
+        train_dataset, val_dataset, test_dataset, FLAGS.batch_size, FLAGS.num_workers
+    )
+
+    # Initialize model and Lightning module
+    model = initialize_model(dataset, FLAGS.lr)
+
+    # Train the model
+    if FLAGS.use_lightning:
+        train_with_lightning(model, train_loader, val_loader, FLAGS.epochs)
+    else:
+        # For manual training, use the underlying GLMLite model from the Lightning module.
+        train_manually(model, model.model, train_loader, FLAGS.lr, FLAGS.manual_epochs)
+
+
+if __name__ == "__main__":
+    app.run(main)

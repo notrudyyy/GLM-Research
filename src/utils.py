@@ -1,62 +1,64 @@
-
+import json
 import os
-import random
-
-import numpy as np
 import torch
-import torch_geometric
+from accelerate.hooks import AlignDevicesHook
+from absl import logging
 
-from src.models.gnn import GNN
+# https://github.com/Lightning-AI/pytorch-lightning/issues/19731
+# https://github.com/Lightning-AI/pytorch-lightning/discussions/17878
+def remove_hook_from_module(module: torch.nn.Module, recurse=False, hook_cls=AlignDevicesHook):
 
+    if hasattr(module, "_hf_hook") and isinstance(module._hf_hook, hook_cls):
+        module._hf_hook.detach_hook(module)
+        delattr(module, "_hf_hook")
 
-def set_random_seed(seed):
-    random.seed(seed)
-    np.random.seed(seed)
-    torch.manual_seed(seed)  
-    torch.cuda.manual_seed(seed)  
-    torch.cuda.manual_seed_all(seed)  
-    os.environ['PYTHONHASHSEED'] = str(seed)
-    torch.backends.cudnn.enabled = True   
-    torch.backends.cudnn.deterministic = True  
-    torch.backends.cudnn.benchmark = False 
-    os.environ["CUBLAS_WORKSPACE_CONFIG"] = ":4096:8"
-    print(f'CUBLAS_WORKSPACE_CONFIG: {os.environ["CUBLAS_WORKSPACE_CONFIG"]}') # You can print it out to see if the value has been set successfully
-    torch.use_deterministic_algorithms(True) 
+        if hasattr(module, "_old_forward"):
+            module.forward = module._old_forward
+            delattr(module, "_old_forward")
+
+    if recurse:
+        for child in module.children():
+            remove_hook_from_module(child, recurse)
+
+    return module
+
+def load_llm_params(file_path: str) -> dict:
+    """
+    Loads the LLM parameters mapping from a JSON file.
     
-def get_k_hop_neighbours(data, node_idx, k):
-    r"""Get k-hop neighbours of each node in a graph using pyg k hop subgraph function.
-    Args:
-        data (torch_geometric.data.Data): The graph data object.
-        node_idx (torch.Tensor): The node indices for which to compute the neighbours.
-        k (int): The number of hops.
-    Returns:
-        torch.Tensor: The k-hop neighbour indices.
-    """
-    return torch_geometric.utils.k_hop_subgraph(node_idx, k, data.edge_index, relabel_nodes=True)
-
-def get_graph_representations_for_nodes(model: GNN, data, node_idx):
-    r"""Get the graph representations for the k-hop neighbours of each node in a graph.
-    Args:
-        model (torch.nn.Module): The model to use for the forward pass.
-        data (torch_geometric.data.Data): The graph data object.
-        node_idx (torch.Tensor): The node indices for which to compute the embeddings.
-    Returns:
-        torch.Tensor: The graph representations for nodes.
-    """
-    node_mask = torch.zeros(data.num_nodes, dtype=torch.bool)
-    node_mask[node_idx] = True
+    The JSON file should contain a dictionary mapping LLM model names to their
+    respective number of parameters, e.g.:
     
-    out = model.hidden_state(data)
-    return out[node_mask]
-
-def set_task_level(dataset_name):
-    r"""Set the task level for the dataset.
+        {
+            "microsoft/Phi-3.5-mini-instruct": 2,
+            "another/model-name": 4
+        }
+    
     Args:
-        dataset_name (str): The name of the dataset.
+        file_path (str): Path to the JSON file.
+    
     Returns:
-        str: The task level.
+        dict: Mapping from LLM model names to number of parameters.
+    
+    Raises:
+        FileNotFoundError: If the file does not exist.
+        ValueError: If the file content is not a valid dictionary.
+        Exception: For other I/O related errors.
     """
-    if dataset_name in ['Cora', 'CiteSeer', 'PubMed']:
-        return 'node'
-    else:
-        return 'graph'
+    if not os.path.exists(file_path):
+        logging.error("LLM parameters file not found: %s", file_path)
+        raise FileNotFoundError(f"LLM parameters file not found: {file_path}")
+    
+    try:
+        with open(file_path, "r") as f:
+            llm_params = json.load(f)
+    except Exception as e:
+        logging.error("Error reading LLM parameters file %s: %s", file_path, e)
+        raise
+
+    if not isinstance(llm_params, dict):
+        logging.error("Invalid LLM parameters format in file: %s", file_path)
+        raise ValueError("Invalid format for LLM parameters; expected a dictionary.")
+    
+    logging.info("Loaded LLM parameters from %s", file_path)
+    return llm_params

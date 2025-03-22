@@ -1,0 +1,100 @@
+#!/usr/bin/env python
+import torch
+from torch_geometric.data import DataLoader
+
+from absl import app, flags, logging
+
+# Import the model from a dummy path (change the path accordingly)
+from src.pretrain.glm_lite import GLMLiteGNNTrainer
+from src.data import CoraDataset
+
+# ABSL flags for hyperparameters and configuration
+flags.DEFINE_string("method", "glm-lite", "Method to use for training")
+flags.DEFINE_string(
+    "dataset",
+    "Cora",
+    "Dataset name. Use 'Cora' for node classification or e.g., 'MUTAG' for graph classification",
+)
+flags.DEFINE_string("save_dir", "models", "Directory to save the model checkpoints")
+flags.DEFINE_integer("num_layers", 3, "Number of layers in the GNN")
+flags.DEFINE_integer("hidden_dim", 500, "Hidden dimension for GAT layers")
+flags.DEFINE_integer(
+    "output_dim", 500, "Output dimension from the GAT before the classification head"
+)
+flags.DEFINE_integer("num_heads", 4, "Number of attention heads for GAT layers")
+flags.DEFINE_float("lr", 0.005, "Learning rate")
+flags.DEFINE_float("weight_decay", 5e-4, "Weight decay")
+flags.DEFINE_integer("epochs", 200, "Number of training epochs")
+flags.DEFINE_integer("batch_size", 32, "Batch size")
+flags.DEFINE_integer("seed", 0, "Random seed")
+flags.DEFINE_bool("inference_only", False, "Whether to only run inference")
+
+FLAGS = flags.FLAGS
+
+
+def main(_argv):
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    logging.info("Using device: %s", device)
+
+    # Load dataset
+    # TODO: add a loading mechanism for different datasets
+    dataset = CoraDataset(root="datasets/cora")
+
+    split = dataset.split(seed=FLAGS.seed)
+
+    # For node classification, use the indices to create masks, while for graph classification, use the indices to create different datasets
+    if dataset.type == "node_classification":
+        # initialise masks
+        train_mask = torch.zeros((dataset.graph_data.num_nodes,), dtype=torch.bool)
+        test_mask = torch.zeros((dataset.graph_data.num_nodes,), dtype=torch.bool)
+        val_mask = torch.zeros((dataset.graph_data.num_nodes,), dtype=torch.bool)
+
+        # set the masks
+        train_mask[split["train"]] = True
+        test_mask[split["test"]] = True
+        val_mask[split["val"]] = True
+
+        dataset.train_mask = train_mask
+        dataset.test_mask = test_mask
+        dataset.val_mask = val_mask
+
+        train_dataset = [dataset.graph_data]
+        test_dataset = [dataset.graph_data]
+        val_dataset = [dataset.graph_data]
+
+    else:
+        # graph classification
+        train_dataset = dataset[split["train"]]
+        test_dataset = dataset[split["test"]]
+        val_dataset = dataset[split["val"]]
+
+    train_loader = DataLoader(train_dataset, batch_size=FLAGS.batch_size, shuffle=True)
+    test_loader = DataLoader(test_dataset, batch_size=FLAGS.batch_size, shuffle=False)
+    val_loader = DataLoader(val_dataset, batch_size=FLAGS.batch_size, shuffle=False)
+
+    # Define the trainer
+    # TODO: add more trainers
+
+    trainer = GLMLiteGNNTrainer(
+        dataset=dataset,
+        device=device,
+        task_level=dataset.type,
+        FLAGS=FLAGS,
+    )
+
+    if FLAGS.inference_only:
+        trainer.load()
+        test_acc = trainer.evaluate(test_loader)
+        logging.info("Test accuracy: %f", test_acc)
+        return
+    
+    # Train the model
+    trainer.train(train_loader, val_loader)
+
+    # Evaluate the model
+    test_acc = trainer.evaluate(test_loader)
+    logging.info("Test accuracy: %f", test_acc)
+
+
+if __name__ == "__main__":
+    app.run(main)
