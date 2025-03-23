@@ -7,7 +7,7 @@ from sklearn.decomposition import PCA
 llm_to_ncomp = {
     "gpt2": 400,
     "llama": 1000,
-    "phi": 1000,
+    "Phi-3.5-mini-instruct": 1000,
 }
 
 def get_pc(

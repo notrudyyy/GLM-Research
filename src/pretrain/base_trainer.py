@@ -28,10 +28,10 @@ class GNNTrainer:
 
         os.makedirs(f"{self.FLAGS.save_dir}/{self.FLAGS.method}", exist_ok=True)
 
-    def train(self, loader, optimizer):
+    def train(self, train_loader=None, eval_loader=None):
         raise NotImplementedError
 
-    def evaluate(self, loader):
+    def evaluate(self, loader=None):
         raise NotImplementedError
 
     def save(self):

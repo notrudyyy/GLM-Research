@@ -9,23 +9,22 @@ from tqdm import tqdm
 from typing import Literal
 from torch_geometric.data import Data
 
+from src.pretrain.base_trainer import GNNTrainer
+from src.models import GraphSAGE
+
 # Import TEA-GLM modules
-from .model import GraphSAGE
-from .dataloader import NodeNegativeLoader
-from .loss.contrastive_loss import ContrastiveLoss, GraceLoss
-from .get_pc import get_pc
+from ._teaglm.dataloader import NodeNegativeLoader
+from ._teaglm.loss.contrastive_loss import ContrastiveLoss, GraceLoss
+from ._teaglm.get_pc import get_pc
 
 class TEAGLMTrainer(GNNTrainer):
     def __init__(
         self,
-        model: nn.Module,
-        dataset: Data,
+        dataset,
         device: torch.device,
         task_level: Literal["node_classification", "graph_classification"],
         FLAGS,
-        param_dict,
     ):
-        super().__init__(model, dataset, device, task_level, FLAGS, param_dict)
         
         # Hardcoded TEA-GLM hyperparameters (defaults)
         self.num_epochs = 70
@@ -46,16 +45,13 @@ class TEAGLMTrainer(GNNTrainer):
         self.use_tp = True
         self.self_tp = False
         self.gnn_type = 'sage'
-        self.models_root = "../../../models/"
-        self.datasets_root = "../../../datasets/"
-
-        # Set up model saving directory
-        self.model_save_path = os.path.join(self.models_root, 'teaglm/')
-        os.makedirs(self.model_save_path, exist_ok=True)
+        self.datasets_root = "datasets/teaglm/"
 
         # Set seed and prepare data
         self.seed_everything(self.FLAGS.seed)
         # Ensure dataset features are floats (as in TEA-GLM)
+        self.dataset = dataset.graph_data
+        
         self.dataset.x = self.dataset.x.type(torch.float)
         # Here, train_id is just set to dataset.x
         self.train_id = self.dataset.x
@@ -63,25 +59,36 @@ class TEAGLMTrainer(GNNTrainer):
         # Move data to device (assumes dataset has attributes 'x' and 'edge_index')
         self.dataset = self.dataset.to(device, 'x', 'edge_index')
 
+
         # Get principal components and llm string from TEA-GLM's get_pc
-        llm_str, all_principal_component = get_pc(self.FLAGS.llm_name, datasets_root=self.datasets_root)
+        llm_name = os.path.basename(self.FLAGS.llm_model_name)
+        llm_str, all_principal_component = get_pc(llm_name, datasets_root=self.datasets_root)
         self.llm_str = llm_str
         self.all_principal_component = all_principal_component.to(device, dtype=torch.float)
 
         # Initialize the GraphSAGE model (overriding the model passed in)
         num_node_features = self.dataset.x.shape[1]
-        self.model = GraphSAGE(
-            num_node_features,
-            hidden_channels=self.all_principal_component.size(1) // 2,
-            out_channels=self.all_principal_component.size(1),
-            n_layers=self.num_layers,
-            num_proj_hidden=self.all_principal_component.size(1),
-            activation=F.relu,
-            dropout=self.dropout,
-            edge_dim=None,
-            gnn_type=self.gnn_type
-        ).to(device, dtype=torch.float)
+        
+        param_dict = {
+            "in_channels": num_node_features,
+            "hidden_channels": self.all_principal_component.size(1) // 2,
+            "out_channels": self.all_principal_component.size(1),
+            "n_layers": self.num_layers,
+            "num_proj_hidden": self.all_principal_component.size(1),
+            "activation": F.relu,
+            "dropout": self.dropout,
+            "edge_dim": None,
+            "gnn_type": self.gnn_type
+        }
+        
+        
+        model = GraphSAGE(**param_dict).to(device, dtype=torch.float)
 
+        super().__init__(model, dataset, device, task_level, FLAGS, param_dict)
+        
+        self.params_path = f"{self.save_name}_{self.llm_str}_model_params.json"
+        self.model_path = f"{self.save_name}_{self.llm_str}_model.pth"
+        
         # Set up loss criterion (ContrastiveLoss or GraceLoss)
         if self.use_tp:
             self.criterion = ContrastiveLoss(self.tau, self_tp=self.self_tp).to(device)
@@ -112,10 +119,7 @@ class TEAGLMTrainer(GNNTrainer):
             if total_mean_loss < self.best_loss:
                 self.best_loss = total_mean_loss
                 self.no_increase = 0
-                torch.save(
-                    self.model.state_dict(),
-                    os.path.join(self.model_save_path, f'GraphSAGE_{self.FLAGS.dataset}_{self.llm_str}_seed_{self.FLAGS.seed}.pth')
-                )
+                self.save()
             else:
                 self.no_increase += 1
                 if self.no_increase > self.patience:
