@@ -7,7 +7,7 @@ from torch_geometric.loader import DataLoader
 from src.data.evaluators.cora_evaluator import CoraEvaluator
 from src.data.evaluators.evaluator import DatasetEvaluator
 from src.models.glm.base import BaseGLM
-from src.models import GLMLite, GLMLiteLightningModule
+from src.models import get_glm, get_glm_lightning_module
 from src.data import CoraDataset, NodeDataLoaderCollator
 from src.utils import remove_hook_from_module, load_llm_params
 from absl import app, flags, logging
@@ -57,7 +57,7 @@ def create_test_dataloader(test_dataset):
     test_loader = DataLoader(test_dataset, batch_size=1, shuffle=False, collate_fn=NodeDataLoaderCollator())
     return test_loader
 
-def initialize_model(lr: float = 1e-3) -> GLMLiteLightningModule:
+def initialize_model(lr: float = 1e-3) -> pl.LightningModule:
     # Load LLM parameters from file
     llm_params = load_llm_params(FLAGS.llm_params_file)
     if FLAGS.llm_model_name not in llm_params:
@@ -74,7 +74,7 @@ def initialize_model(lr: float = 1e-3) -> GLMLiteLightningModule:
     )
     remove_hook_from_module(llm, recurse=True)
 
-    glm = GLMLite(
+    glm = get_glm(method=FLAGS.method)(
         llm=llm,
         projector_out_channels=llm.llm.config.hidden_size,
         n_gnn_toks=FLAGS.n_gnn_toks,
@@ -85,7 +85,10 @@ def initialize_model(lr: float = 1e-3) -> GLMLiteLightningModule:
     for param in glm.llm.parameters():
         param.requires_grad = False
 
-    model = GLMLiteLightningModule(model=glm, lr=lr)
+    model = get_glm_lightning_module(method=FLAGS.method)(
+        model=glm,
+        lr=lr,
+    )
     logging.info("Model initialized successfully.")
     return model
 

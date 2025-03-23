@@ -33,6 +33,11 @@ class GLMLite(BaseGLM):
             param_dict = json.load(f)
         
         gnn = GAT(**param_dict).to(llm.device)
+        
+        # load state dict
+        state_dict = torch.load(f"{pretrain_path}_model.pth", weights_only=False)
+        gnn.load_state_dict(state_dict)
+        
         super().__init__(llm, gnn, use_lora, projector_out_channels, n_gnn_toks)
 
         self.prepare_projector()
@@ -100,7 +105,8 @@ class GLMLite(BaseGLM):
             )
 
         return outputs.loss
-
+    
+    @torch.no_grad()
     def inference(self, data, max_out_tokens: int):
         self.llm.eval()
 
