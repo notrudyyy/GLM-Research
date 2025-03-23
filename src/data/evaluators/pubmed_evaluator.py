@@ -6,7 +6,7 @@ class PubMedEvaluator(DatasetEvaluator):
     def __init__(self):
         super().__init__()
         self.class_names = [
-            "Diabetes Mellitus, Experimental",
+            "Diabetes Mellitus Experimental",
             "Diabetes Mellitus Type 1",
             "Diabetes Mellitus Type 2"
         ]

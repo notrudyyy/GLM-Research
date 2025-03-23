@@ -127,7 +127,7 @@ class PubMedDataset(BaseDataset):
 
         # Define class names (order corresponds to labels 0, 1, 2)
         class_names = [
-            "Diabetes Mellitus, Experimental",
+            "Diabetes Mellitus Experimental",
             "Diabetes Mellitus Type 1",
             "Diabetes Mellitus Type 2"
         ]
