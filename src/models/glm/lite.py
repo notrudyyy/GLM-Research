@@ -1,6 +1,5 @@
 import json
 import torch
-from src.models import LLM, MAX_NEW_TOKENS
 import pytorch_lightning as pl
 
 from torch_geometric.data import Batch
@@ -22,7 +21,7 @@ class GLMLite(BaseGLM):
 
     def __init__(
         self,
-        llm: LLM,
+        llm: "LLM",
         projector_out_channels: int,
         use_lora: bool = False,
         n_gnn_toks: int = 1,
@@ -54,6 +53,8 @@ class GLMLite(BaseGLM):
         data: Batch,
     ):
         self.llm.eval()
+
+        data = data.to(self.llm.device)
 
         node_id = data.node_id if hasattr(data, "node_id") else None
         context = data.context if hasattr(data, "context") else None
@@ -99,7 +100,7 @@ class GLMLite(BaseGLM):
 
         return outputs.loss
 
-    def inference(self, data, max_out_tokens: int = MAX_NEW_TOKENS):
+    def inference(self, data, max_out_tokens: int):
         self.llm.eval()
 
         # Extract optional fields if they exist.
@@ -144,6 +145,8 @@ class GLMLiteLightningModule(pl.LightningModule):
         super().__init__()
         self.model = model
         self.lr = lr
+        # Set to False because we only care about the projector
+        self.strict_loading = False
 
     def forward(self, batch):
         return self.model(batch)
@@ -152,10 +155,19 @@ class GLMLiteLightningModule(pl.LightningModule):
         loss = self(batch)
         self.log("train_loss", loss)
         return loss
+    
+    def training_step(self, batch, batch_idx):
+        loss = self(batch)
+        self.log("val_loss", loss)
+        return loss
 
     def configure_optimizers(self):
         # Only parameters with requires_grad=True will be optimized.
-        optimizer = torch.optim.Adam(
+        optimizer = torch.optim.AdamW(
             filter(lambda p: p.requires_grad, self.model.parameters()), lr=self.lr
         )
         return optimizer
+
+    def state_dict(self):
+        # Don't save the llm//gnn, it is not being trained
+        return {k: v for k, v in super().state_dict().items() if "projector" in k}

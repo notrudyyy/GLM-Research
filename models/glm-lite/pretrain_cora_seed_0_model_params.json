@@ -5,5 +5,5 @@
     "output_dim": 500,
     "num_heads": 4,
     "task_level": "node_classification",
-    "edge_dim": 0
+    "edge_dim": null
 }

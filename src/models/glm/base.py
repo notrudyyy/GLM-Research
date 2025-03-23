@@ -1,5 +1,4 @@
 import torch
-from src.models import LLM, MAX_NEW_TOKENS
 
 class BaseGLM(torch.nn.Module):
     r"""
@@ -15,7 +14,7 @@ class BaseGLM(torch.nn.Module):
 
     def __init__(
         self,
-        llm: LLM,
+        llm: "LLM",
         gnn: torch.nn.Module,
         use_lora: bool = False,
         projector_out_channels: int = 64,
@@ -130,7 +129,7 @@ class BaseGLM(torch.nn.Module):
         """
         raise NotImplementedError
 
-    def inference(self, data, max_out_tokens: int = MAX_NEW_TOKENS):
+    def inference(self, data, max_out_tokens: int):
         r"""
         Inference pass of the model.
 

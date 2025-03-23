@@ -1,6 +1,6 @@
 import os
 import torch
-import pytorch_lightning as pl
+import lightning as pl
 from torch_geometric.loader import DataLoader
 from src.models import LLM
 from tqdm import tqdm
@@ -13,13 +13,17 @@ from src.models import GLMLite, GLMLiteLightningModule
 from src.data import CoraDataset, NodeDataLoaderCollator
 from src.utils import remove_hook_from_module, load_llm_params
 
-from pytorch_lightning.strategies import DDPStrategy
+# from pytorch_lightning.strategies import DDPStrategy
+from lightning.pytorch.callbacks import ModelCheckpoint
+from lightning.pytorch.strategies import DDPStrategy
 
 # Define command-line flags
 FLAGS = flags.FLAGS
 
 flags.DEFINE_string("method", "glm-lite", "Method to use for training.")
 flags.DEFINE_string("root", "datasets", "Root directory for raw and processed data.")
+flags.DEFINE_string("dataset", "cora", "The dataset to use.")
+flags.DEFINE_integer("seed", 0, "The random seed.")
 flags.DEFINE_integer("batch_size", 2, "Batch size for the training DataLoader.")
 flags.DEFINE_float("lr", 1e-3, "Learning rate for the optimizer.")
 flags.DEFINE_integer("epochs", 3, "Number of epochs for training with Lightning.")
@@ -48,12 +52,13 @@ flags.DEFINE_string(
 )
 flags.DEFINE_integer("gnn_hidden_channels", 64, "Number of hidden channels in the GNN.")
 flags.DEFINE_integer("gnn_num_layers", 2, "Number of layers in the GNN.")
+flags.DEFINE_integer("n_gnn_toks", 1, "Number of GNN tokens to pass to the LLM.")
 flags.DEFINE_string(
     "llm_model_name", "microsoft/Phi-3.5-mini-instruct", "Name of the LLM model to use."
 )
 flags.DEFINE_string(
     "llm_params_file",
-    "llm_params.json",
+    "src/llm_params.json",
     "Path to JSON file containing LLM parameters mapping.",
 )
 flags.DEFINE_string(
@@ -95,18 +100,17 @@ def load_dataset(root: str) -> CoraDataset:
     return dataset
 
 
-def split_dataset(dataset):
+def split_dataset(dataset, seed: int):
     """Splits the dataset into train, validation, and test subsets.
 
     Args:
         dataset: The complete dataset.
-        train_ratio (float): Proportion of samples for training.
-        val_ratio (float): Proportion of samples for validation.
+        seed: The random seed.
 
     Returns:
         tuple: train_dataset, val_dataset, test_dataset.
     """
-    split = dataset.split(seed=FLAGS.seed)
+    split = dataset.split(seed=seed)
     train_dataset = [dataset[i] for i in split["train"]]
     val_dataset = [dataset[i] for i in split["val"]]
     test_dataset = [dataset[i] for i in split["test"]]
@@ -194,11 +198,15 @@ def initialize_model(dataset, lr: float) -> GLMLiteLightningModule:
     # Freeze LLM parameters.
     for param in glm.llm.parameters():
         param.requires_grad = False
+    for param in glm.gnn.parameters():
+        param.requires_grad = False
 
     model = GLMLiteLightningModule(model=glm, lr=lr)
-    # Optionally freeze GNN parameters (uncomment if needed).
-    # for param in model.gnn.parameters():
-    #     param.requires_grad = False
+    
+    # print("Model's state_dict:")
+    # for param_tensor in model.state_dict():
+    #     print(param_tensor, "\t", model.state_dict()[param_tensor].size(), "\t", type(model.state_dict()[param_tensor]).__name__)
+    # raise NotImplementedError
 
     logging.info("Model initialized and LLM parameters frozen.")
     return model
@@ -218,12 +226,19 @@ def train_with_lightning(model, train_loader, val_loader, epochs: int):
         strategy = DDPStrategy(find_unused_parameters=True)
     # Additional strategies (e.g., FSDP) can be added here based on FLAGS.strategy.
 
+    checkpoint_callback = ModelCheckpoint(
+        dir=f"{FLAGS.save_dir}/{FLAGS.method}/",
+        filename=f"projector_{FLAGS.dataset}_seed_{FLAGS.seed}",
+        monitor="val_loss"
+    )
+
     trainer = pl.Trainer(
         max_epochs=epochs,
         log_every_n_steps=1,
         accelerator=FLAGS.accelerator,
         devices=1,
         strategy=strategy,
+        callbacks=[checkpoint_callback]
     )
     trainer.fit(model=model, train_dataloaders=train_loader, val_dataloaders=val_loader)
     logging.info("Training with Lightning completed.")
@@ -326,9 +341,7 @@ def main(argv):
         logging.error("Error accessing data list items: %s", e)
 
     # Split dataset into train, validation, and test subsets
-    train_dataset, val_dataset, test_dataset = split_dataset(
-        dataset, FLAGS.train_ratio, FLAGS.val_ratio
-    )
+    train_dataset, val_dataset, test_dataset = split_dataset(dataset, FLAGS.seed)
 
     # Create data loaders
     train_loader, val_loader, test_loader = create_dataloaders(

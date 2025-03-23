@@ -12,8 +12,8 @@ from src.data import CoraDataset
 flags.DEFINE_string("method", "glm-lite", "Method to use for training")
 flags.DEFINE_string(
     "dataset",
-    "Cora",
-    "Dataset name. Use 'Cora' for node classification or e.g., 'MUTAG' for graph classification",
+    "cora",
+    "Dataset name. Use 'cora' for node classification or e.g., 'mutag' for graph classification",
 )
 flags.DEFINE_string("save_dir", "models", "Directory to save the model checkpoints")
 flags.DEFINE_integer("num_layers", 3, "Number of layers in the GNN")
@@ -38,7 +38,7 @@ def main(_argv):
 
     # Load dataset
     # TODO: add a loading mechanism for different datasets
-    dataset = CoraDataset(root="datasets/cora")
+    dataset = CoraDataset(root="datasets")
 
     split = dataset.split(seed=FLAGS.seed)
 
