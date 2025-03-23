@@ -1,68 +1,245 @@
+import json
 import os
 import torch
-import pickle
-
-from typing import Callable
-from ._teaglm.model import GraphSAGE
+import torch.nn as nn
+import torch.nn.functional as F
+import numpy as np
+import random
+from tqdm import tqdm
+from typing import Literal
 from torch_geometric.data import Data
-from ._teaglm.train_valid_paper import run
 
-def train_teaglm_classification(
-    seed: int,
-    dataset: dict,
-    llm_name: str,
-    gpu: int = 0,
-    models_root: str = "../../models/",
-    datasets_root: str = "../../datasets/",
-) -> None:
-    input_data = dataset["input_data"]
-    dataset_name = dataset["dataset_name"]
+# Import TEA-GLM modules
+from .model import GraphSAGE
+from .dataloader import NodeNegativeLoader
+from .loss.contrastive_loss import ContrastiveLoss, GraceLoss
+from .get_pc import get_pc
 
-    run(
-        seed=seed,
-        data=input_data,
-        dataset_name=dataset_name,
-        llm_name=llm_name,
-        gpu=gpu,
-        models_root=models_root,
-        datasets_root=datasets_root,
-    )
+class TEAGLMTrainer(GNNTrainer):
+    def __init__(
+        self,
+        model: nn.Module,
+        dataset: Data,
+        device: torch.device,
+        task_level: Literal["node_classification", "graph_classification"],
+        FLAGS,
+        param_dict,
+    ):
+        super().__init__(model, dataset, device, task_level, FLAGS, param_dict)
+        
+        # Hardcoded TEA-GLM hyperparameters (defaults)
+        self.num_epochs = 70
+        self.num_layers = 2
+        self.num_negs = 0
+        self.patience = 10
+        self.fan_out = [25, 10]  # list corresponding to each layer
+        self.batch_size = 512
+        self.log_every = 20
+        self.eval_every = 50
+        self.lr = 0.002
+        self.dropout = 0.5
+        self.drop_edge_rate_1 = 0.3
+        self.drop_edge_rate_2 = 0.4
+        self.drop_feature_rate_1 = 0.0
+        self.drop_feature_rate_2 = 0.1
+        self.tau = 0.4
+        self.use_tp = True
+        self.self_tp = False
+        self.gnn_type = 'sage'
+        self.models_root = "../../../models/"
+        self.datasets_root = "../../../datasets/"
 
-def load_teaglm_classification(
-    seed: int,
-    dataset: dict,
-    llm_str: str,
-    models_root: str = "../../models/",
-    gpu: int = 0,
-) -> Callable[[Data, int], torch.Tensor]:
-    dataset_name = dataset["dataset_name"]
-    
-    # convert full model name to short name
-    if 'gpt2' in llm_str.lower():
-        llm_str = 'gpt2'
-    elif 'llama' in llm_str.lower():
-        llm_str = 'llama'
-    elif 'phi' in llm_str.lower():
-        llm_str = 'phi'
+        # Set up model saving directory
+        self.model_save_path = os.path.join(self.models_root, 'teaglm/')
+        os.makedirs(self.model_save_path, exist_ok=True)
 
-    model_save_path = os.path.join(models_root, 'teaglm/')
+        # Set seed and prepare data
+        self.seed_everything(self.FLAGS.seed)
+        # Ensure dataset features are floats (as in TEA-GLM)
+        self.dataset.x = self.dataset.x.type(torch.float)
+        # Here, train_id is just set to dataset.x
+        self.train_id = self.dataset.x
 
-    with open(os.path.join(model_save_path, f'GraphSAGE_{dataset_name}_{llm_str}_seed_{seed}_model_params.pkl'), "rb") as f:
-        params = pickle.load(f)
-    
-    if gpu >= 0:
-        device = torch.device('cuda:%d' % gpu)
-    else:
-        device = torch.device('cpu')
-    
-    model = GraphSAGE(**params).to(device)
-    model = model.to(dtype=torch.bfloat16)
+        # Move data to device (assumes dataset has attributes 'x' and 'edge_index')
+        self.dataset = self.dataset.to(device, 'x', 'edge_index')
 
-    model.load_state_dict(torch.load(os.path.join(model_save_path, f'GraphSAGE_{dataset_name}_{llm_str}_seed_{seed}.pth'), weights_only=True))
+        # Get principal components and llm string from TEA-GLM's get_pc
+        llm_str, all_principal_component = get_pc(self.FLAGS.llm_name, datasets_root=self.datasets_root)
+        self.llm_str = llm_str
+        self.all_principal_component = all_principal_component.to(device, dtype=torch.float)
 
-    def get_embed(data: Data, instance_id: int):
-        model.eval()
-        out = model(data.x, data.edge_index)
-        return out[instance_id]
+        # Initialize the GraphSAGE model (overriding the model passed in)
+        num_node_features = self.dataset.x.shape[1]
+        self.model = GraphSAGE(
+            num_node_features,
+            hidden_channels=self.all_principal_component.size(1) // 2,
+            out_channels=self.all_principal_component.size(1),
+            n_layers=self.num_layers,
+            num_proj_hidden=self.all_principal_component.size(1),
+            activation=F.relu,
+            dropout=self.dropout,
+            edge_dim=None,
+            gnn_type=self.gnn_type
+        ).to(device, dtype=torch.float)
 
-    return get_embed
+        # Set up loss criterion (ContrastiveLoss or GraceLoss)
+        if self.use_tp:
+            self.criterion = ContrastiveLoss(self.tau, self_tp=self.self_tp).to(device)
+        else:
+            self.criterion = GraceLoss(self.tau).to(device)
+            
+        # Set up optimizer
+        self.optimizer = torch.optim.Adam(self.model.parameters(), lr=self.lr)
+
+        # Early stopping counters
+        self.best_loss = float('inf')
+        self.no_increase = 0
+
+    def seed_everything(self, seed: int):
+        random.seed(seed)
+        os.environ['PYTHONHASHSEED'] = str(seed)
+        np.random.seed(seed)
+        torch.manual_seed(seed)
+        torch.cuda.manual_seed(seed)
+        torch.backends.cudnn.deterministic = True
+        torch.backends.cudnn.benchmark = True
+
+    def train(self, loader=None, optimizer=None):
+        # Note: loader and optimizer are not used as they are instantiated internally.
+        for epoch in range(self.num_epochs):
+            print(f"Epoch {epoch}")
+            total_mean_loss, total_mean_instance_loss, total_mean_contrastive_loss = self.train_epoch()
+            if total_mean_loss < self.best_loss:
+                self.best_loss = total_mean_loss
+                self.no_increase = 0
+                torch.save(
+                    self.model.state_dict(),
+                    os.path.join(self.model_save_path, f'GraphSAGE_{self.FLAGS.dataset}_{self.llm_str}_seed_{self.FLAGS.seed}.pth')
+                )
+            else:
+                self.no_increase += 1
+                if self.no_increase > self.patience:
+                    print("Early stopping triggered.")
+                    break
+
+    def train_epoch(self):
+        train_loader = NodeNegativeLoader(
+            self.dataset,
+            batch_size=self.batch_size,
+            shuffle=True,
+            neg_ratio=self.num_negs,
+            num_neighbors=self.fan_out,
+            mask_feat_ratio_1=self.drop_feature_rate_1,
+            mask_feat_ratio_2=self.drop_feature_rate_2,
+            drop_edge_ratio_1=self.drop_edge_rate_1,
+            drop_edge_ratio_2=self.drop_edge_rate_2,
+        )
+        self.model.train()
+        total_loss = 0
+        total_ins_loss = 0
+        total_con_loss = 0
+
+        pbar = tqdm(total=len(train_loader))
+        for step, (ori_graph, view_1, view_2) in enumerate(train_loader):
+            ori_graph, view_1, view_2 = (
+                ori_graph.to(self.device),
+                view_1.to(self.device),
+                view_2.to(self.device),
+            )
+            self.optimizer.zero_grad()
+
+            # Forward pass through model and projection head
+            z1 = self.model(view_1.x, view_1.edge_index)[view_1.node_label_index]
+            z2 = self.model(view_2.x, view_2.edge_index)[view_2.node_label_index]
+            proj_z1 = self.model.projection(z1)
+            proj_z2 = self.model.projection(z2)
+
+            # Use self_tp flag to decide principal component selection
+            if self.self_tp:
+                principal_component = self.all_principal_component[ori_graph.raw_nodes]
+            else:
+                principal_component = self.all_principal_component
+
+            if self.use_tp:
+                loss, ins_loss, contrast_loss = self.criterion(z1, z2, proj_z1, proj_z2, principal_component)
+                total_ins_loss += ins_loss * proj_z1.shape[0]
+                total_con_loss += contrast_loss * proj_z1.shape[0]
+                total_loss += (ins_loss + contrast_loss) * proj_z1.shape[0]
+            else:
+                loss = self.criterion(proj_z1, proj_z2)
+                total_loss += loss.data.item() * proj_z1.shape[0]
+
+            loss.backward()
+            self.optimizer.step()
+
+            if step % self.log_every == 0:
+                if self.use_tp:
+                    print("Step {:05d} | Loss {:.4f} | Instance Loss {:.4f} | Contrastive Loss {:.4f}".format(
+                        step, loss.item(), ins_loss, contrast_loss))
+                else:
+                    print("Step {:05d} | Loss {:.4f}".format(step, loss.item()))
+            pbar.update()
+        pbar.close()
+
+        total_mean_loss = total_loss / self.train_id.shape[0]
+        total_mean_instance_loss = total_ins_loss / self.train_id.shape[0]
+        total_mean_contrastive_loss = total_con_loss / self.train_id.shape[0]
+
+        return total_mean_loss, total_mean_instance_loss, total_mean_contrastive_loss
+
+    def evaluate(self, loader=None):
+        test_loader = NodeNegativeLoader(
+            self.dataset,
+            batch_size=512,
+            shuffle=False,
+            neg_ratio=0,
+            num_neighbors=[-1],
+            mask_feat_ratio_1=self.drop_feature_rate_1,
+            mask_feat_ratio_2=self.drop_feature_rate_2,
+            drop_edge_ratio_1=self.drop_edge_rate_1,
+            drop_edge_ratio_2=self.drop_edge_rate_2,
+        )
+        self.model.eval()
+        total_loss = 0
+        total_ins_loss = 0
+        total_con_loss = 0
+
+        pbar = tqdm(total=len(test_loader))
+        for ori_graph, view_1, view_2 in test_loader:
+            ori_graph, view_1, view_2 = (
+                ori_graph.to(self.device),
+                view_1.to(self.device),
+                view_2.to(self.device),
+            )
+            z1 = self.model(view_1.x, view_1.edge_index)[view_1.node_label_index]
+            z2 = self.model(view_2.x, view_2.edge_index)[view_2.node_label_index]
+            proj_z1 = self.model.projection(z1)
+            proj_z2 = self.model.projection(z2)
+
+            if self.self_tp:
+                principal_component = self.all_principal_component[ori_graph.raw_nodes]
+            else:
+                principal_component = self.all_principal_component
+
+            if self.use_tp:
+                loss, ins_loss, contrast_loss = self.criterion(z1, z2, proj_z1, proj_z2, principal_component)
+                total_ins_loss += ins_loss * proj_z1.shape[0]
+                total_con_loss += contrast_loss * proj_z1.shape[0]
+                total_loss += (ins_loss + contrast_loss) * proj_z1.shape[0]
+            else:
+                loss = self.criterion(proj_z1, proj_z2)
+                total_loss += loss.data.item() * proj_z1.shape[0]
+            pbar.update()
+        pbar.close()
+
+        # Use dataset.num_nodes if available; otherwise, infer from data
+        num_nodes = self.dataset.num_nodes if hasattr(self.dataset, "num_nodes") else self.train_id.shape[0]
+        total_mean_loss = total_loss / num_nodes
+        total_mean_instance_loss = total_ins_loss / num_nodes
+        total_mean_contrastive_loss = total_con_loss / num_nodes
+
+        print(f"Mean Test Loss: {total_mean_loss}")
+        print(f"Mean Test Instance Loss: {total_mean_instance_loss}")
+        print(f"Mean Test Contrastive Loss: {total_mean_contrastive_loss}")
+
+        return total_mean_loss, total_mean_instance_loss, total_mean_contrastive_loss

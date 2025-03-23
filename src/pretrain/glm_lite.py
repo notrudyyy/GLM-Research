@@ -1,7 +1,7 @@
 import torch
 from torch import nn
 from torch.nn import functional as F
-from .base_trainer import GNNTrainer
+from src.pretrain.base_trainer import GNNTrainer
 from src.models import GAT
 from absl import logging
 
@@ -30,7 +30,7 @@ class GLMLiteGNNTrainer(GNNTrainer):
             "output_dim": FLAGS.output_dim,
             "num_heads": FLAGS.num_heads,
             "task_level": task_level,
-            "edge_dim": dataset.num_edge_features if hasattr(dataset, "num_edge_features") else None,
+            "edge_dim": dataset.num_edge_features if hasattr(dataset, "num_edge_features") and dataset.num_edge_features > 0 else None
         }
         
         model = GAT(**param_dict).to(device)
