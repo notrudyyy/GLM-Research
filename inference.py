@@ -16,7 +16,7 @@ FLAGS = flags.FLAGS
 
 # You can reuse or set appropriate flags as needed
 flags.DEFINE_string("method", "glm-lite", "Method to use for training.")
-flags.DEFINE_string("dataset", "Cora", "Dataset name.")
+flags.DEFINE_string("dataset", "cora", "Dataset name.")
 flags.DEFINE_string("root", "datasets", "Root directory for raw and processed data.")
 flags.DEFINE_string("llm_model_name", "microsoft/Phi-3.5-mini-instruct", "Name of the LLM model to use.")
 flags.DEFINE_string("llm_params_file", "src/llm_params.json", "Path to JSON file containing LLM parameters mapping.")

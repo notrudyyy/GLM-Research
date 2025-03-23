@@ -33,4 +33,11 @@ class CoraEvaluator(DatasetEvaluator):
     def __call__(self, preds, gts) -> float:
         self.preds.extend(preds)
         self.gts.extend(gts)
-        return self.metric(self.gts, self.preds)
+        
+        # TODO: some processing to ensure correctness
+        
+        # convert to labels
+        preds = [self.class_to_label[pred] for pred in self.preds]
+        gts = [self.class_to_label[gt] for gt in self.gts]
+        
+        return self.metric(preds, gts)
