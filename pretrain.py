@@ -6,7 +6,7 @@ from absl import app, flags, logging
 
 # Import the model from a dummy path (change the path accordingly)
 from src.pretrain import get_trainer
-from src.data import CoraDataset
+from src.data import get_dataset
 
 # ABSL flags for hyperparameters and configuration
 flags.DEFINE_string("method", "glm-lite", "Method to use for training")
@@ -41,7 +41,7 @@ def main(_argv):
 
     # Load dataset
     # TODO: add a loading mechanism for different datasets
-    dataset = CoraDataset(root="datasets")
+    dataset = get_dataset(dataset_name=FLAGS.dataset, root="datasets")
 
     split = dataset.split(seed=FLAGS.seed)
 
@@ -87,7 +87,7 @@ def main(_argv):
         task_level=dataset.type,
         FLAGS=FLAGS,
     )
-    
+
     # Train the model
     trainer.train(train_loader, val_loader)
 
