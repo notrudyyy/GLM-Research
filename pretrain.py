@@ -5,7 +5,7 @@ from torch_geometric.data import DataLoader
 from absl import app, flags, logging
 
 # Import the model from a dummy path (change the path accordingly)
-from src.pretrain.glm_lite import GLMLiteGNNTrainer
+from src.pretrain import get_trainer
 from src.data import CoraDataset
 
 # ABSL flags for hyperparameters and configuration
@@ -14,6 +14,9 @@ flags.DEFINE_string(
     "dataset",
     "cora",
     "Dataset name. Use 'cora' for node classification or e.g., 'mutag' for graph classification",
+)
+flags.DEFINE_string(
+    "llm_model_name", "microsoft/Phi-3.5-mini-instruct", "Name of the LLM model to use."
 )
 flags.DEFINE_string("save_dir", "models", "Directory to save the model checkpoints")
 flags.DEFINE_integer("num_layers", 3, "Number of layers in the GNN")
@@ -57,6 +60,9 @@ def main(_argv):
         dataset.train_mask = train_mask
         dataset.test_mask = test_mask
         dataset.val_mask = val_mask
+        dataset.graph_data.train_mask = train_mask
+        dataset.graph_data.test_mask = test_mask
+        dataset.graph_data.val_mask = val_mask
 
         train_dataset = [dataset.graph_data]
         test_dataset = [dataset.graph_data]
@@ -75,18 +81,12 @@ def main(_argv):
     # Define the trainer
     # TODO: add more trainers
 
-    trainer = GLMLiteGNNTrainer(
+    trainer = get_trainer(FLAGS.method)(
         dataset=dataset,
         device=device,
         task_level=dataset.type,
         FLAGS=FLAGS,
     )
-
-    if FLAGS.inference_only:
-        trainer.load()
-        test_acc = trainer.evaluate(test_loader)
-        logging.info("Test accuracy: %f", test_acc)
-        return
     
     # Train the model
     trainer.train(train_loader, val_loader)
