@@ -16,11 +16,11 @@ def get_pc(
     force_reprocess: bool = False,
 ):
     for llm_str in llm_to_ncomp:
-        if llm_str in llm_name.lower():
+        if llm_str.lower() in llm_name.lower():
             n_components = llm_to_ncomp[llm_str]
             break
     else:
-        raise ValueError("Invalid LLM name!")
+        raise ValueError(f"LLM name {llm_name} not recognized")
 
     cache_path = os.path.join(datasets_root, f"teaglm_pca/pca_{n_components}_{llm_str}.pt")
     if not force_reprocess and os.path.exists(cache_path):

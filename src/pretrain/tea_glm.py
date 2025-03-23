@@ -9,6 +9,7 @@ from tqdm import tqdm
 from typing import Literal
 from torch_geometric.data import Data
 
+from src.data.base import BaseDataset
 from src.pretrain.base_trainer import GNNTrainer
 from src.models import GraphSAGE
 
@@ -20,7 +21,7 @@ from ._teaglm.get_pc import get_pc
 class TEAGLMTrainer(GNNTrainer):
     def __init__(
         self,
-        dataset,
+        dataset: BaseDataset,
         device: torch.device,
         task_level: Literal["node_classification", "graph_classification"],
         FLAGS,
@@ -47,10 +48,13 @@ class TEAGLMTrainer(GNNTrainer):
         self.gnn_type = 'sage'
         self.datasets_root = "datasets/teaglm/"
 
+        self.FLAGS = FLAGS
+        
         # Set seed and prepare data
         self.seed_everything(self.FLAGS.seed)
         # Ensure dataset features are floats (as in TEA-GLM)
         self.dataset = dataset.graph_data
+        # print the class of dataset
         
         self.dataset.x = self.dataset.x.type(torch.float)
         # Here, train_id is just set to dataset.x
@@ -61,7 +65,7 @@ class TEAGLMTrainer(GNNTrainer):
 
 
         # Get principal components and llm string from TEA-GLM's get_pc
-        llm_name = os.path.basename(self.FLAGS.llm_model_name)
+        llm_name = self.FLAGS.llm_model_name
         llm_str, all_principal_component = get_pc(llm_name, datasets_root=self.datasets_root)
         self.llm_str = llm_str
         self.all_principal_component = all_principal_component.to(device, dtype=torch.float)
@@ -75,7 +79,6 @@ class TEAGLMTrainer(GNNTrainer):
             "out_channels": self.all_principal_component.size(1),
             "n_layers": self.num_layers,
             "num_proj_hidden": self.all_principal_component.size(1),
-            "activation": F.relu,
             "dropout": self.dropout,
             "edge_dim": None,
             "gnn_type": self.gnn_type
@@ -84,7 +87,7 @@ class TEAGLMTrainer(GNNTrainer):
         
         model = GraphSAGE(**param_dict).to(device, dtype=torch.float)
 
-        super().__init__(model, dataset, device, task_level, FLAGS, param_dict)
+        super().__init__(model, self.dataset, device, task_level, FLAGS, param_dict)
         
         self.params_path = f"{self.save_name}_{self.llm_str}_model_params.json"
         self.model_path = f"{self.save_name}_{self.llm_str}_model.pth"

@@ -93,7 +93,7 @@ def main(_argv):
 
     # Evaluate the model
     test_acc = trainer.evaluate(test_loader)
-    logging.info("Test accuracy: %f", test_acc)
+    logging.info(f"Test accuracy: {test_acc}")
 
 
 if __name__ == "__main__":
