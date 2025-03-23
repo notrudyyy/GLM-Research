@@ -285,18 +285,9 @@ def evaluate(model: BaseGLM, loader, evaluator: DatasetEvaluator):
             pred, gt = evaluator(out_seq, label)
             preds.extend(pred)
             gts.extend(gt)
-            
-    # calc accuracy
-    correct = 0
-    total = 0
-    
-    for pred, gt in zip(preds, gts):
-        if pred == gt:
-            correct += 1
-        total += 1
-        
-    accuracy = correct / total
-    
+
+    accuracy = evaluator(preds, gts)
+
     return accuracy
 
     
