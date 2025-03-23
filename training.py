@@ -8,6 +8,7 @@ from absl import app, flags, logging
 
 # Import project modules
 from src.data.evaluators.evaluator import DatasetEvaluator
+from src.data.evaluators.cora_evaluator import CoraEvaluator
 from src.models.glm.base import BaseGLM
 from src.models import get_glm, get_glm_lightning_module
 from src.data import CoraDataset, NodeDataLoaderCollator
@@ -65,6 +66,7 @@ flags.DEFINE_string(
     "logging_level", "INFO", "Logging level: DEBUG, INFO, WARNING, ERROR, or CRITICAL."
 )
 flags.DEFINE_string("save_dir", "models", "Directory to save the model checkpoints")
+flags.DEFINE_bool("evaluate_only", False, "Whether to only evaluate the model.")
 
 
 def load_dataset(root: str) -> CoraDataset:
@@ -204,6 +206,11 @@ def initialize_model(dataset, lr: float) -> pl.LightningModule:
     model = get_glm_lightning_module(method=FLAGS.method)(model=glm, lr=lr)
     logging.info("Model initialized successfully.")
 
+    # check if the model subclasses lightning module correctly
+    assert isinstance(
+        model, pl.LightningModule
+    ), f"Model does not subclass LightningModule: {type(model).__name__}"
+
     # print("Model's state_dict:")
     # for param_tensor in model.state_dict():
     #     print(param_tensor, "\t", model.state_dict()[param_tensor].size(), "\t", type(model.state_dict()[param_tensor]).__name__)
@@ -224,13 +231,14 @@ def train_with_lightning(model, train_loader, val_loader, epochs: int):
     """
     strategy = None
     if FLAGS.strategy.lower() == "ddp":
-        strategy = DDPStrategy(find_unused_parameters=True)
+        strategy = DDPStrategy()
     # Additional strategies (e.g., FSDP) can be added here based on FLAGS.strategy.
 
     checkpoint_callback = ModelCheckpoint(
-        dir=f"{FLAGS.save_dir}/{FLAGS.method}/",
+        dirpath=f"{FLAGS.save_dir}/{FLAGS.method}/",
         filename=f"projector_{FLAGS.dataset}_seed_{FLAGS.seed}",
         monitor="val_loss",
+        enable_version_counter=False,
     )
 
     trainer = pl.Trainer(
@@ -243,6 +251,9 @@ def train_with_lightning(model, train_loader, val_loader, epochs: int):
     )
     trainer.fit(model=model, train_dataloaders=train_loader, val_dataloaders=val_loader)
     logging.info("Training with Lightning completed.")
+
+    # load the best model
+    model = get_glm_lightning_module(method=FLAGS.method)
 
 
 def train_manually(model, glm, train_loader, lr: float, manual_epochs: int):
@@ -279,17 +290,18 @@ def evaluate(model: BaseGLM, loader, evaluator: DatasetEvaluator):
     gts = []
     max_tok_len = evaluator.max_class_toklen(model.llm.tokenizer)
     with torch.no_grad():
-        for data in loader:
-            data = data.to(model.device)
+        for data in tqdm(loader):
+            data = data.to(model.llm.device)
             out_seq = model.inference(data, max_out_tokens=max_tok_len)
             label = data.label
-
-            pred, gt = evaluator(out_seq, label)
-            preds.extend(pred)
-            gts.extend(gt)
+            preds.extend(out_seq)
+            gts.extend(label)
 
     accuracy = evaluator(preds, gts)
 
+    for p, g in zip(evaluator.preds, evaluator.gts):
+        logging.info("Prediction: %s, Ground truth: %s", p, g)
+    
     return accuracy
 
 
@@ -343,12 +355,27 @@ def main(argv):
     # Initialize model and Lightning module
     model = initialize_model(dataset, FLAGS.lr)
 
-    # Train the model
-    if FLAGS.use_lightning:
-        train_with_lightning(model, train_loader, val_loader, FLAGS.epochs)
-    else:
-        # For manual training, use the underlying GLMLite model from the Lightning module.
-        train_manually(model, model.model, train_loader, FLAGS.lr, FLAGS.manual_epochs)
+    if not FLAGS.evaluate_only:
+        # Train the model
+        if FLAGS.use_lightning:
+            train_with_lightning(model, train_loader, val_loader, FLAGS.epochs)
+        else:
+            # For manual training, use the underlying GLMLite model from the Lightning module.
+            train_manually(
+                model, model.model, train_loader, FLAGS.lr, FLAGS.manual_epochs
+            )
+
+    # Evaluate the model
+    model = get_glm_lightning_module(FLAGS.method).load_from_checkpoint(
+        f"{FLAGS.save_dir}/{FLAGS.method}/projector_{FLAGS.dataset}_seed_{FLAGS.seed}.ckpt",
+        model=model.model,
+        lr=FLAGS.lr,
+    )
+
+    evaluator = CoraEvaluator()
+
+    test_accuracy = evaluate(model.model, test_loader, evaluator)
+    logging.info("Test accuracy: %.4f", test_accuracy)
 
 
 if __name__ == "__main__":

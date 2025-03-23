@@ -1,6 +1,6 @@
 import json
 import torch
-import pytorch_lightning as pl
+import lightning as pl
 
 from torch_geometric.data import Batch
 

@@ -1,7 +1,7 @@
 import os
 import json
 import torch
-import pytorch_lightning as pl
+import lightning as pl
 from src.models.llm.llm_wrapper import LLM 
 from torch_geometric.loader import DataLoader
 from src.data.evaluators.cora_evaluator import CoraEvaluator
@@ -22,7 +22,7 @@ flags.DEFINE_string("llm_model_name", "microsoft/Phi-3.5-mini-instruct", "Name o
 flags.DEFINE_string("llm_params_file", "src/llm_params.json", "Path to JSON file containing LLM parameters mapping.")
 flags.DEFINE_string("logging_level", "INFO", "Logging level.")
 flags.DEFINE_string("save_dir", "models", "Directory to save the model checkpoints")
-flags.DEFINE_integer("n_gnn_toks", 10, "Number of GNN tokens.")
+flags.DEFINE_integer("n_gnn_toks", 1, "Number of GNN tokens.")
 flags.DEFINE_integer("seed", 0, "Random seed for splitting the dataset.")
 
 def load_dataset(root: str) -> CoraDataset:
@@ -85,7 +85,8 @@ def initialize_model(lr: float = 1e-3) -> pl.LightningModule:
     for param in glm.llm.parameters():
         param.requires_grad = False
 
-    model = get_glm_lightning_module(method=FLAGS.method)(
+    model = get_glm_lightning_module(method=FLAGS.method).load_from_checkpoint(
+        f"{FLAGS.save_dir}/{FLAGS.method}/projector_{FLAGS.dataset}_seed_{FLAGS.seed}.ckpt",
         model=glm,
         lr=lr,
     )

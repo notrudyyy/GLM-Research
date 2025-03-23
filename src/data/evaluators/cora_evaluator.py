@@ -11,6 +11,10 @@ class CoraEvaluator(DatasetEvaluator):
             "rule learning"
         ]
         self.class_to_label = {class_name:idx for idx, class_name in enumerate(self.class_names)}
+        
+        # add None for handling no prediction
+        self.class_to_label["None"] = len(self.class_names)
+        
         self._max_class_toklen = None
         self.preds = []
         self.gts = []
@@ -31,10 +35,8 @@ class CoraEvaluator(DatasetEvaluator):
         return self._max_class_toklen
     
     def __call__(self, preds, gts) -> float:
-        self.preds.extend(preds)
+        self.preds.extend([self.match_prediction(pred, self.class_names) for pred in preds])
         self.gts.extend(gts)
-        
-        # TODO: some processing to ensure correctness
         
         # convert to labels
         preds = [self.class_to_label[pred] for pred in self.preds]

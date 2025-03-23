@@ -1,5 +1,5 @@
 import torch
-
+from absl import logging
 from src.models.llm.llm_wrapper import LLM
 
 class BaseGLM(torch.nn.Module):
@@ -97,6 +97,14 @@ class BaseGLM(torch.nn.Module):
         This method should be implemented by subclasses.
         """
         raise NotImplementedError
+    
+    def load_projector(self, path):
+        r"""
+        Loads the projector from a file.
+        """
+        self.projector.load_state_dict(torch.load(path))
+        logging.info("Loaded projector from %s.", path)
+        
 
     def encode_graph(self, data):
         r"""

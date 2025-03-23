@@ -8,6 +8,8 @@ plts/
 
 logs/
 
+lightning_logs/
+
 cora/Cora
 cora/Cora.zip
 cora/cora_data
