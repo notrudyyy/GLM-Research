@@ -27,7 +27,7 @@ flags.DEFINE_integer(
 flags.DEFINE_integer("num_heads", 4, "Number of attention heads for GAT layers")
 flags.DEFINE_float("lr", 0.005, "Learning rate")
 flags.DEFINE_float("weight_decay", 5e-4, "Weight decay")
-flags.DEFINE_integer("epochs", 200, "Number of training epochs")
+flags.DEFINE_integer("epochs", 150, "Number of training epochs")
 flags.DEFINE_integer("batch_size", 32, "Batch size")
 flags.DEFINE_integer("seed", 0, "Random seed")
 flags.DEFINE_bool("inference_only", False, "Whether to only run inference")

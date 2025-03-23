@@ -1,6 +1,6 @@
 {
     "num_layers": 3,
-    "input_dim": 1433,
+    "input_dim": 500,
     "hidden_dim": 500,
     "output_dim": 500,
     "num_heads": 4,

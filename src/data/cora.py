@@ -93,6 +93,14 @@ class CoraDataset(BaseDataset):
         graph.val_mask = graph.val_mask[mask]
         graph.test_mask = graph.test_mask[mask]
         graph.num_nodes = mask.sum()
+        
+        # pca features to 500 if greater
+        if graph.x.shape[1] > 500:
+            from sklearn.decomposition import PCA
+            pca = PCA(n_components=500)
+            new_x = pca.fit_transform(graph.x)
+            graph.x = torch.tensor(new_x).to(torch.float)
+            
 
         # save graph data
         torch.save(graph, self.processed_paths[0])

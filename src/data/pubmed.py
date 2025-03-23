@@ -96,6 +96,13 @@ class PubMedDataset(BaseDataset):
             edge_index = torch.empty((2, 0), dtype=torch.long)
         graph.edge_index = edge_index
         graph.num_nodes = n_nodes
+        
+        # pca features to 500 if greater
+        if graph.x.shape[1] > 500:
+            from sklearn.decomposition import PCA
+            pca = PCA(n_components=500)
+            new_x = pca.fit_transform(graph.x)
+            graph.x = torch.tensor(new_x).to(torch.float)
 
         # Save the processed graph data
         torch.save(graph, self.processed_paths[0])
