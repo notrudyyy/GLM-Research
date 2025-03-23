@@ -1,5 +1,7 @@
 import torch
 
+from src.models.llm.llm_wrapper import LLM
+
 class BaseGLM(torch.nn.Module):
     r"""
     Base class for all Graph Language Models (GLMs).
@@ -14,7 +16,7 @@ class BaseGLM(torch.nn.Module):
 
     def __init__(
         self,
-        llm: "LLM",
+        llm: LLM,
         gnn: torch.nn.Module,
         use_lora: bool = False,
         projector_out_channels: int = 64,

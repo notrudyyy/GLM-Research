@@ -6,6 +6,7 @@ from torch_geometric.data import Batch
 
 from src.models.glm.base import BaseGLM
 from src.models import GAT
+from src.models.llm.llm_wrapper import LLM
 
 class GLMLite(BaseGLM):
     r"""
@@ -21,7 +22,7 @@ class GLMLite(BaseGLM):
 
     def __init__(
         self,
-        llm: "LLM",
+        llm: LLM,
         projector_out_channels: int,
         use_lora: bool = False,
         n_gnn_toks: int = 1,

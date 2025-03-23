@@ -2,7 +2,7 @@ import os
 import torch
 import lightning as pl
 from torch_geometric.loader import DataLoader
-from src.models import LLM
+from src.models.llm.llm_wrapper import LLM
 from tqdm import tqdm
 from absl import app, flags, logging
 

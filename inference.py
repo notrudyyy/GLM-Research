@@ -2,7 +2,7 @@ import os
 import json
 import torch
 import pytorch_lightning as pl
-from src.models import LLM
+from src.models.llm.llm_wrapper import LLM 
 from torch_geometric.loader import DataLoader
 from src.data.evaluators.cora_evaluator import CoraEvaluator
 from src.data.evaluators.evaluator import DatasetEvaluator
