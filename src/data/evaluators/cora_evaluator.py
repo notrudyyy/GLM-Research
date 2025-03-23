@@ -1,5 +1,4 @@
-import torch
-
+from sklearn.metrics import accuracy_score
 from src.data.evaluators.evaluator import DatasetEvaluator
 from transformers import AutoTokenizer
 
@@ -15,6 +14,7 @@ class CoraEvaluator(DatasetEvaluator):
         self._max_class_toklen = None
         self.preds = []
         self.gts = []
+        self.metric = accuracy_score
     
     def max_class_toklen(self, llm_tokenizer: AutoTokenizer) -> int:
         # Tokenize each class name separately
@@ -30,12 +30,7 @@ class CoraEvaluator(DatasetEvaluator):
 
         return self._max_class_toklen
     
-    def __call__(self, preds, gts) -> tuple[list[int], list[int]]:
-        
+    def __call__(self, preds, gts) -> float:
         self.preds.extend(preds)
         self.gts.extend(gts)
-        
-        preds = [self.class_to_label[pred.strip('\n').strip().lower()] if pred.strip('\n').strip().lower() in self.class_to_label else -1 for pred in preds]
-        gts = [self.class_to_label[gt] for gt in gts]
-        
-        return preds, gts
+        return self.metric(self.gts, self.preds)

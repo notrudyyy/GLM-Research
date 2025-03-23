@@ -8,7 +8,7 @@ from new_new_pipeline.models import GLMLite, GLMLiteLightningModule
 from new_new_pipeline.datasets import CoraDataset, CoraDatasetCollator
 from torch_geometric.loader import DataLoader
 import pytorch_lightning as pl
-from torch_geometric.nn.nlp.llm import LLM
+from src.models import LLM
 from tqdm import tqdm
 from pytorch_lightning.strategies import FSDPStrategy, DDPStrategy
 from accelerate.hooks import AlignDevicesHook

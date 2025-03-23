@@ -1,6 +1,6 @@
 import json
 import torch
-from torch_geometric.nn.nlp.llm import LLM, MAX_NEW_TOKENS
+from src.models import LLM, MAX_NEW_TOKENS
 import pytorch_lightning as pl
 
 from torch_geometric.data import Batch

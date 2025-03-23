@@ -1,10 +1,8 @@
 import os
-import json
-import numpy as np
 import torch
 import pytorch_lightning as pl
 from torch_geometric.loader import DataLoader
-from torch_geometric.nn.nlp.llm import LLM
+from src.models import LLM
 from tqdm import tqdm
 from absl import app, flags, logging
 

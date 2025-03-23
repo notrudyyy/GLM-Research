@@ -1,5 +1,5 @@
 import torch
-from torch_geometric.nn.nlp.llm import LLM, MAX_NEW_TOKENS
+from src.models import LLM, MAX_NEW_TOKENS
 
 class BaseGLM(torch.nn.Module):
     r"""

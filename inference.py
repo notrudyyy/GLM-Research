@@ -2,7 +2,7 @@ import os
 import json
 import torch
 import pytorch_lightning as pl
-from torch_geometric.nn.nlp.llm import LLM
+from src.models import LLM
 from torch_geometric.loader import DataLoader
 from src.data.evaluators.cora_evaluator import CoraEvaluator
 from src.data.evaluators.evaluator import DatasetEvaluator
@@ -57,7 +57,7 @@ def create_test_dataloader(test_dataset):
     test_loader = DataLoader(test_dataset, batch_size=1, shuffle=False, collate_fn=NodeDataLoaderCollator())
     return test_loader
 
-def initialize_model(dataset, lr: float = 1e-3) -> GLMLiteLightningModule:
+def initialize_model(lr: float = 1e-3) -> GLMLiteLightningModule:
     # Load LLM parameters from file
     llm_params = load_llm_params(FLAGS.llm_params_file)
     if FLAGS.llm_model_name not in llm_params:
@@ -129,7 +129,7 @@ def main(argv):
     test_loader = create_test_dataloader(test_dataset)
 
     # Initialize model (for now without checkpoint loading; add that later as needed)
-    model = initialize_model(dataset)
+    model = initialize_model()
 
     # Create an evaluator instance. Replace with your actual evaluator if needed.
     evaluator = CoraEvaluator()
