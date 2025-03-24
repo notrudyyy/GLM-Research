@@ -41,7 +41,7 @@ def main(_argv):
 
     # Load dataset
     # TODO: add a loading mechanism for different datasets
-    dataset = get_dataset(dataset_name=FLAGS.dataset, root="datasets")
+    dataset = get_dataset(dataset_name=FLAGS.dataset)(root="datasets")
 
     split = dataset.split(seed=FLAGS.seed)
 

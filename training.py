@@ -27,7 +27,7 @@ flags.DEFINE_string("dataset", "cora", "The dataset to use.")
 flags.DEFINE_integer("seed", 0, "The random seed.")
 flags.DEFINE_integer("batch_size", 2, "Batch size for the training DataLoader.")
 flags.DEFINE_float("lr", 1e-3, "Learning rate for the optimizer.")
-flags.DEFINE_integer("epochs", 3, "Number of epochs for training with Lightning.")
+flags.DEFINE_integer("epochs", 30, "Number of epochs for training with Lightning.")
 flags.DEFINE_integer(
     "manual_epochs", 5, "Number of epochs for manual training (if not using Lightning)."
 )
@@ -53,7 +53,7 @@ flags.DEFINE_string(
 )
 flags.DEFINE_integer("gnn_hidden_channels", 64, "Number of hidden channels in the GNN.")
 flags.DEFINE_integer("gnn_num_layers", 2, "Number of layers in the GNN.")
-flags.DEFINE_integer("n_gnn_toks", 1, "Number of GNN tokens to pass to the LLM.")
+flags.DEFINE_integer("n_gnn_toks", 10, "Number of GNN tokens to pass to the LLM.")
 flags.DEFINE_string(
     "llm_model_name", "microsoft/Phi-3.5-mini-instruct", "Name of the LLM model to use."
 )
@@ -155,11 +155,10 @@ def create_dataloaders(
     return train_loader, val_loader, test_loader
 
 
-def initialize_model(dataset, lr: float) -> pl.LightningModule:
+def initialize_model(lr: float) -> pl.LightningModule:
     """Initializes the model and Lightning module.
 
     Args:
-        dataset: The dataset containing graph information.
         lr (float): Learning rate for training.
 
     Returns:
@@ -243,9 +242,9 @@ def train_with_lightning(model, train_loader, val_loader, epochs: int):
 
     trainer = pl.Trainer(
         max_epochs=epochs,
-        log_every_n_steps=1,
+        log_every_n_steps=200,
         accelerator=FLAGS.accelerator,
-        devices=1,
+        devices="auto",
         strategy=strategy,
         callbacks=[checkpoint_callback],
     )
@@ -353,7 +352,7 @@ def main(argv):
     )
 
     # Initialize model and Lightning module
-    model = initialize_model(dataset, FLAGS.lr)
+    model = initialize_model(FLAGS.lr)
 
     if not FLAGS.evaluate_only:
         # Train the model

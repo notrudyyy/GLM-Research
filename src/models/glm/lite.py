@@ -1,9 +1,11 @@
 import json
+from typing import Optional
 import torch
 import lightning as pl
 
 from torch_geometric.data import Batch
 
+from src.modifiers import Modifier
 from src.models.glm.base import BaseGLM
 from src.models import GAT
 from src.models.llm.llm_wrapper import LLM
@@ -107,7 +109,7 @@ class GLMLite(BaseGLM):
         return outputs.loss
     
     @torch.no_grad()
-    def inference(self, data, max_out_tokens: int):
+    def inference(self, data, max_out_tokens: int, modifier: Optional[Modifier] =None):
         self.llm.eval()
 
         # Extract optional fields if they exist.
@@ -137,7 +139,7 @@ class GLMLite(BaseGLM):
             xs = [xs[i] if i in batch_unique else None for i in range(batch_size)]
 
         # Get the inputs for the language model.
-        inputs_embeds, attention_mask, _ = self.llm._get_embeds(question, con, xs)
+        inputs_embeds, attention_mask, _ = self.llm._get_embeds(question, con, xs, modifier=modifier)
         with self.llm.autocast_context:
             outputs = self.generate(
                 inputs_embeds=inputs_embeds,

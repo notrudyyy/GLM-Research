@@ -3,7 +3,8 @@ from transformers import AutoTokenizer
 
 class DatasetEvaluator:
     def __init__(self):
-        pass
+        self.preds = []
+        self.gts = []
 
     def __call__(self, llm_output, llm_tokenizer: AutoTokenizer):
         pass

@@ -5,6 +5,8 @@ from typing import Any, Dict, List, Optional
 import torch
 from torch import Tensor
 
+from src.modifiers import Modifier
+
 try:
     from transformers.tokenization_utils_base import BatchEncoding
 except ImportError:
@@ -209,9 +211,13 @@ class LLM(torch.nn.Module):
         context: Optional[List[str]] = None,
         embedding: Optional[List[Tensor]] = None,
         answer: Optional[List[str]] = None,
+        modifier: Optional[Modifier] = None,
     ) -> tuple:
         (batch_size, question, context, eos_user_tokens, bos_embeds,
          pad_embeds) = self._encode_inputs(question, context)
+        
+        # Apply the modifier
+        question, context, embedding = modifier(question, context, embedding, self.tokenizer)
         
         batch_label_input_ids = None
         if answer is not None:

@@ -1,5 +1,6 @@
 import torch
 from absl import logging
+from src.modifiers import Modifier
 from src.models.llm.llm_wrapper import LLM
 
 class BaseGLM(torch.nn.Module):
@@ -139,7 +140,7 @@ class BaseGLM(torch.nn.Module):
         """
         raise NotImplementedError
 
-    def inference(self, data, max_out_tokens: int):
+    def inference(self, data, max_out_tokens: int, modifier: Modifier =None):
         r"""
         Inference pass of the model.
 
