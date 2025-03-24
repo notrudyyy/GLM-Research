@@ -217,7 +217,8 @@ class LLM(torch.nn.Module):
          pad_embeds) = self._encode_inputs(question, context)
         
         # Apply the modifier
-        question, context, embedding = modifier(question, context, embedding, self.tokenizer)
+        if modifier is not None:
+            question, context, embedding = modifier(question, context, embedding, self.tokenizer)
         
         batch_label_input_ids = None
         if answer is not None:

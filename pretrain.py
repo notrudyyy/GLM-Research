@@ -90,6 +90,7 @@ def main(_argv):
 
     # Train the model
     trainer.train(train_loader, val_loader)
+    # trainer.load()
 
     # Evaluate the model
     test_acc = trainer.evaluate(test_loader)

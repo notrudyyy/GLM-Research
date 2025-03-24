@@ -27,6 +27,8 @@ class GNNTrainer:
         self.model_path = f"{self.save_name}_model.pth"
 
         os.makedirs(f"{self.FLAGS.save_dir}/{self.FLAGS.method}", exist_ok=True)
+        
+        self.classifier = None
 
     def train(self, train_loader=None, eval_loader=None):
         raise NotImplementedError
@@ -41,7 +43,13 @@ class GNNTrainer:
 
         # save the model
         torch.save(self.model.state_dict(), self.model_path)
+        
+        # save the classifier
+        if self.classifier is not None:
+            torch.save(self.classifier.state_dict(), self.model_path.replace("_model.pth", "_classifier.pth"))
 
     def load(self):
         # load the model
         self.model.load_state_dict(torch.load(self.model_path, weights_only=False))
+        # load the classifier
+        self.classifier.load_state_dict(torch.load(self.model_path.replace("_model.pth", "_classifier.pth"), weights_only=False))

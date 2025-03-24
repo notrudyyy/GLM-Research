@@ -22,7 +22,7 @@ flags.DEFINE_string("llm_model_name", "microsoft/Phi-3.5-mini-instruct", "Name o
 flags.DEFINE_string("llm_params_file", "src/llm_params.json", "Path to JSON file containing LLM parameters mapping.")
 flags.DEFINE_string("logging_level", "INFO", "Logging level.")
 flags.DEFINE_string("save_dir", "models", "Directory to save the model checkpoints")
-flags.DEFINE_integer("n_gnn_toks", 1, "Number of GNN tokens.")
+flags.DEFINE_integer("n_gnn_toks", 10, "Number of GNN tokens.")
 flags.DEFINE_integer("seed", 0, "Random seed for splitting the dataset.")
 
 def load_dataset(root: str) -> CoraDataset:

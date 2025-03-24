@@ -15,7 +15,7 @@ from src.models.glm.base import BaseGLM
 from src.models import get_glm, get_glm_lightning_module
 from src.data import CoraDataset, NodeDataLoaderCollator
 from src.utils import remove_hook_from_module, load_llm_params
-from src.modifiers import Modifier, ContextModifier
+from src.modifiers import Modifier, ContextModifier, GraphEmbModifier
 
 # from pytorch_lightning.strategies import DDPStrategy
 from lightning.pytorch.callbacks import ModelCheckpoint
@@ -304,7 +304,7 @@ def evaluate(model: BaseGLM, loader, evaluator: DatasetEvaluator, modifier: Opti
     with open('logs/default_output.csv', 'w') as f:
         writer = csv.writer(f)
         writer.writerow(["Ground Truth", "Prediction"])
-        for gt, pred in zip(gts, preds):
+        for gt, pred in zip(evaluator.gts, evaluator.preds):
             writer.writerow([gt, pred])
         
     return accuracy
@@ -370,6 +370,7 @@ def main(argv):
     evaluator = CoraEvaluator()
     
     modifier = ContextModifier("abcd")
+    # modifier = GraphEmbModifier()
 
     test_accuracy = evaluate(model.model, test_loader, evaluator, modifier)
     logging.info("Test accuracy: %.4f", test_accuracy)

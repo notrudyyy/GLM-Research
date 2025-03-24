@@ -1,22 +1,22 @@
-./saved_models/
+/saved_models/
 
 __pycache__/
 
-logs_and_plots/
+/logs_and_plots/
 
-plts/
+/plts/
 
-logs/
+/logs/
 
-lightning_logs/
+/lightning_logs/
 
-cora/Cora
-cora/Cora.zip
-cora/cora_data
+/cora/Cora
+/cora/Cora.zip
+/cora/cora_data
 
 /datasets/
 
-models/
+/models/
 
 *.pth
 *.pkl
