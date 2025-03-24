@@ -130,8 +130,8 @@ class GraphSAGE(torch.nn.Module):
                 x = self.activation(x)
                 x = F.dropout(x, p=self.dropout, training=self.training)
 
-        if batch is not None:
-            x = self.pool(x, batch)
+        # if batch is not None:
+        #     x = self.pool(x, batch)
 
         return x
 
