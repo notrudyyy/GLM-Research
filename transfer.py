@@ -1,4 +1,6 @@
+import csv
 import os
+from typing import Optional
 import torch
 import lightning as pl
 from torch_geometric.loader import DataLoader
@@ -6,6 +8,8 @@ from absl import app, flags, logging
 from tqdm import tqdm
 
 # Import project modules
+
+from src.modifiers import Modifier, ContextModifier, GraphEmbModifier
 from src.data.evaluators import DatasetEvaluator, get_evaluator
 from src.models.glm.base import BaseGLM
 from src.models import get_glm, get_glm_lightning_module
@@ -52,7 +56,7 @@ flags.DEFINE_string(
     "src/llm_params.json",
     "Path to JSON file containing LLM parameters mapping.",
 )
-flags.DEFINE_integer("n_gnn_toks", 1, "Number of GNN tokens to pass to the LLM.")
+flags.DEFINE_integer("n_gnn_toks", 10, "Number of GNN tokens to pass to the LLM.")
 flags.DEFINE_string(
     "logging_level", "INFO", "Logging level: DEBUG, INFO, WARNING, ERROR, or CRITICAL."
 )
@@ -109,18 +113,7 @@ def create_test_dataloader(test_dataset):
     return test_loader
 
 
-def evaluate(model: BaseGLM, loader, evaluator: DatasetEvaluator):
-    """
-    Evaluates the model using the provided DataLoader and evaluator.
-
-    Args:
-        model (BaseGLM): The underlying model.
-        loader: DataLoader for the test dataset.
-        evaluator (DatasetEvaluator): Evaluator to compute performance.
-
-    Returns:
-        accuracy: Evaluation metric (e.g., accuracy).
-    """
+def evaluate(model: BaseGLM, loader, evaluator: DatasetEvaluator, modifier: Optional[Modifier] = None):
     model.eval()
     preds = []
     gts = []
@@ -128,18 +121,18 @@ def evaluate(model: BaseGLM, loader, evaluator: DatasetEvaluator):
     count = 0
     with torch.no_grad():
         for data in tqdm(loader):
-            if count == 100:
+            if count == 500:
                 break
             count += 1
             data = data.to(model.llm.device)
-            out_seq = model.inference(data, max_out_tokens=max_tok_len)
-            label = data.label
+            out_seq = model.inference(data, max_out_tokens=max_tok_len, modifier=modifier)
+            label = data.label            
             preds.extend(out_seq)
             gts.extend(label)
 
     accuracy = evaluator(preds, gts)
     for p, g in zip(evaluator.preds, evaluator.gts):
-        logging.debug("Prediction: %s, Ground truth: %s", p, g)
+        logging.info("Prediction: %s, Ground truth: %s", p, g)
     return accuracy
 
 
@@ -238,9 +231,12 @@ def main(argv):
 
     # Initialize evaluator. Change evaluator if your target dataset requires a different one.
     evaluator = get_evaluator(dataset_name=FLAGS.target_dataset)
+    
+    # modifier = GraphEmbModifier()
+    modifier = ContextModifier("abcd")
 
     # Evaluate the model on the target dataset (zero-shot).
-    test_accuracy = evaluate(model_module.model, test_loader, evaluator)
+    test_accuracy = evaluate(model_module.model, test_loader, evaluator, modifier)
     logging.info(
         "Zero-shot transfer test accuracy on dataset '%s': %.4f",
         FLAGS.target_dataset,

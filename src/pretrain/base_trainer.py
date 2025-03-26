@@ -35,6 +35,9 @@ class GNNTrainer:
 
     def evaluate(self, loader=None):
         raise NotImplementedError
+    
+    def evaluate_transfer(self, loader=None):
+        raise NotImplementedError
 
     def save(self):
         # save all model params to a json
@@ -51,5 +54,4 @@ class GNNTrainer:
     def load(self):
         # load the model
         self.model.load_state_dict(torch.load(self.model_path, weights_only=False))
-        # load the classifier
-        self.classifier.load_state_dict(torch.load(self.model_path.replace("_model.pth", "_classifier.pth"), weights_only=False))
+        

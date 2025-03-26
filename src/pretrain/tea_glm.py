@@ -250,3 +250,24 @@ class TEAGLMTrainer(GNNTrainer):
         print(f"Mean Test Contrastive Loss: {total_mean_contrastive_loss}")
 
         return total_mean_loss, total_mean_instance_loss, total_mean_contrastive_loss
+
+    def evaluate_transfer(self, loader=None):
+        self.model.eval()
+        self.classifier.eval()
+        correct = 0
+        total = 0
+        with torch.no_grad():
+            for data in loader:
+                data = data.to(self.device)
+                batch = data.batch if self.task_level == "graph_classification" and hasattr(data, "batch") else None
+                x = self.model(data.x, data.edge_index, batch=batch, edge_attr=data.edge_attr if hasattr(data, "edge_attr") else None)
+                logits = self.classifier(x)
+                # softmax
+                logits = F.softmax(logits, dim=-1)
+                pred = logits.argmax(dim=1)
+                correct += pred.eq(data.y).sum().item()
+                if self.task_level == "graph_classification":
+                    total += data.num_graphs
+                else:
+                    total += data.num_nodes
+        return correct / total

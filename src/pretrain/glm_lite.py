@@ -87,6 +87,10 @@ class GLMLiteGNNTrainer(GNNTrainer):
                 batch = data.batch if self.task_level == "graph_classification" and hasattr(data, "batch") else None
                 x = self.model(data.x, data.edge_index, batch=batch, edge_attr=data.edge_attr if hasattr(data, "edge_attr") else None)
                 logits = self.classifier(x)
+                
+                # softmax
+                logits = F.softmax(logits, dim=-1)
+                
                 pred = logits.argmax(dim=1)
                 correct += pred.eq(data.y).sum().item()
                 if self.task_level == "graph_classification":
@@ -113,3 +117,11 @@ class GLMLiteGNNTrainer(GNNTrainer):
         self.load()
         acc = self.evaluate(eval_loader)
         logging.info(f"FInal accuracy: {acc:.4f}")
+        
+    def load(self):
+        super().load()
+        # load the classifier
+        self.classifier.load_state_dict(torch.load(self.model_path.replace("_model.pth", "_classifier.pth"), weights_only=False))
+        
+    def evaluate_transfer(self, loader=None):
+        return self.evaluate(loader)
