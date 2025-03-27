@@ -97,9 +97,9 @@ class NodeGRetriever(BaseGLM):
         projector_in_channels = self.gnn.layers[-1].out_channels
         self.projector = torch.nn.Sequential(
             torch.nn.Linear(
-                projector_in_channels, self.projector_out_channels * self.n_gnn_toks
+                projector_in_channels, self.projector_out_channels # * self.n_gnn_toks
             ),
-            torch.nn.Unflatten(-1, (self.n_gnn_toks, self.projector_out_channels)),
+            # torch.nn.Unflatten(-1, (self.n_gnn_toks, self.projector_out_channels)),
         ).to(self.llm.device)
 
     def encode_graph(self, data):
@@ -181,8 +181,9 @@ class NodeGRetriever(BaseGLM):
         x = self.encode_graph(data)
         if node_id is not None:
             x = x[node_id]
-        # x = self.projector(x)
-        xs = [hi.squeeze(0) for hi in x.split(1, dim=0)]
+        x = self.projector(x)
+        xs = [x]
+        # xs = [hi.squeeze(0) for hi in x.split(1, dim=0)]
 
         # Convert context dict to a string, if provided.
         # convert context to text from dict
@@ -198,9 +199,11 @@ class NodeGRetriever(BaseGLM):
             con.append(tempcon)
         # Ensure that the number of graph tokens aligns with the batch.
         batch_unique = data.batch.unique()
-        batch_size = len(question)
-        if len(batch_unique) < batch_size:
-            xs = [xs[i] if i in batch_unique else None for i in range(batch_size)]
+        if len(batch_unique) > 0:
+            xs = [xs[0][batch_unique == i] for i in batch_unique]
+        # batch_size = len(question)
+        # if len(batch_unique) < batch_size:
+        #     xs = [xs[i] if i in batch_unique else None for i in range(batch_size)]
 
         # Get the inputs for the language model.
         inputs_embeds, attention_mask, _ = self.llm._get_embeds(question, con, xs, modifier=modifier)
