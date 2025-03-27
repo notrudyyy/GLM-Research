@@ -22,7 +22,7 @@ from lightning.pytorch.strategies import DDPStrategy
 # Define command-line flags
 FLAGS = flags.FLAGS
 
-flags.DEFINE_string("method", "g-retriever", "Method to use for training.")
+flags.DEFINE_string("method", "node-g-retriever", "Method to use for training.")
 flags.DEFINE_string("root", "datasets", "Root directory for raw and processed data.")
 flags.DEFINE_string("dataset", "expla_graphs", "The dataset to use.")
 flags.DEFINE_integer("seed", 0, "The random seed.")

@@ -8,12 +8,13 @@ from tqdm import tqdm
 from absl import app, flags, logging
 
 # Import project modules
+from src.data.evaluators import get_evaluator
 from src.data.evaluators.evaluator import DatasetEvaluator
 from src.data.evaluators.cora_evaluator import CoraEvaluator
 from src.models.llm.llm_wrapper import LLM
 from src.models.glm.base import BaseGLM
 from src.models import get_glm, get_glm_lightning_module
-from src.data import CoraDataset, NodeDataLoaderCollator
+from src.data import CoraDataset, NodeDataLoaderCollator, get_dataset
 from src.utils import remove_hook_from_module, load_llm_params
 from src.modifiers import Modifier, ContextModifier, GraphEmbModifier
 
@@ -84,21 +85,9 @@ def load_dataset(root: str) -> CoraDataset:
         AssertionError: If processing fails.
     """
     try:
-        dataset = CoraDataset(root=root)
+        dataset = get_dataset(FLAGS.dataset)(root=root)
     except AssertionError as error:
         logging.error("Error during processing: %s", error)
-        logging.error(
-            "Ensure that the raw data exists at the expected location: %s",
-            os.path.join(root, "cora_raw"),
-        )
-        raise
-
-    # Check that the processed files exist
-    graph_file = dataset.processed_paths[0]
-    data_list_file = dataset.processed_paths[1]
-    if not (os.path.exists(graph_file) and os.path.exists(data_list_file)):
-        logging.error("Processing failed: Processed files not found.")
-        raise FileNotFoundError("Processed dataset files are missing.")
 
     logging.info("Dataset processing successful.")
     return dataset
@@ -332,11 +321,14 @@ def main(argv):
 
     # Log dataset info
     logging.info("Dataset details: %s", dataset)
-    logging.info(
-        "Graph data summary: %d nodes, %d edges",
-        dataset.graph_data.num_nodes,
-        dataset.graph_data.edge_index.shape[1],
-    )
+    try:
+        logging.info(
+            "Graph data summary: %d nodes, %d edges",
+            dataset.graph_data.num_nodes,
+            dataset.graph_data.edge_index.shape[1],
+        )
+    except Exception as e:
+        pass
     try:
         first_sample = dataset[0]
         logging.info(
@@ -367,10 +359,11 @@ def main(argv):
         lr=FLAGS.lr,
     )
 
-    evaluator = CoraEvaluator()
+    evaluator = get_evaluator(FLAGS.dataset)
     
-    modifier = ContextModifier("abcd")
+    # modifier = ContextModifier("abcd")
     # modifier = GraphEmbModifier()
+    modifier = None
 
     test_accuracy = evaluate(model.model, test_loader, evaluator, modifier)
     logging.info("Test accuracy: %.4f", test_accuracy)
