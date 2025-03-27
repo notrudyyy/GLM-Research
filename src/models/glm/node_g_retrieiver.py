@@ -145,7 +145,7 @@ class NodeGRetriever(BaseGLM):
         # Handle questions without node features:
         batch_unique = data.batch.unique()
         if len(batch_unique) > 0:
-            xs = [xs[0][batch_unique == i] for i in batch_unique]
+            xs = [xs[0][data.batch == i] for i in batch_unique]
         # batch_size = len(data.question)
         # if len(batch_unique) < batch_size:
         #     xs = [xs[i] if i in batch_unique else None for i in range(batch_size)]
@@ -200,7 +200,7 @@ class NodeGRetriever(BaseGLM):
         # Ensure that the number of graph tokens aligns with the batch.
         batch_unique = data.batch.unique()
         if len(batch_unique) > 0:
-            xs = [xs[0][batch_unique == i] for i in batch_unique]
+            xs = [xs[0][data.batch == i] for i in batch_unique]
         # batch_size = len(question)
         # if len(batch_unique) < batch_size:
         #     xs = [xs[i] if i in batch_unique else None for i in range(batch_size)]
