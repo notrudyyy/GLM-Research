@@ -21,6 +21,7 @@ class GAT(torch.nn.Module):
         self.hidden_dim = hidden_dim
         self.num_heads = num_heads
 
+        self.out_channels = output_dim
         # Initial layer
         self.layers = torch.nn.ModuleList()
         self.layers.append(GATv2Conv(input_dim, hidden_dim, heads=num_heads, edge_dim=edge_dim))
@@ -31,6 +32,9 @@ class GAT(torch.nn.Module):
 
         # Output layer
         self.layers.append(GATv2Conv(hidden_dim * num_heads, output_dim, heads=1, edge_dim=edge_dim))
+        
+        # print all the layers
+        print(self.layers)
 
     def forward(self, x, edge_index, batch=None, edge_attr=None):
         for layer in self.layers[:-1]:

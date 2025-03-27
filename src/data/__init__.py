@@ -1,5 +1,6 @@
 from .cora import CoraDataset
 from .pubmed import PubMedDataset
+from .expla_graphs import ExplaGraphsDataset
 
 from .collators import NodeDataLoaderCollator
 
@@ -7,6 +8,7 @@ def get_dataset(dataset_name: str):
     mapper = {
         "cora": CoraDataset,
         "pubmed": PubMedDataset,
+        "expla_graphs": ExplaGraphsDataset,
     }
     
     if dataset_name not in mapper:
