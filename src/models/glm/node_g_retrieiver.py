@@ -80,16 +80,27 @@ class NodeGRetriever(BaseGLM):
             num_layers=2,
             input_dim=1024,
             hidden_dim=512,
-            output_dim=projector_out_channels,
+            output_dim=512,
             num_heads=4,
             edge_dim=1024,
         )
         
         super().__init__(llm, gnn, use_lora, projector_out_channels, n_gnn_toks)
 
-        self.mlp_hidden_channels = self.gnn.out_channels
-        self.mlp_out_channels = projector_out_channels
-        self.mlp_out_tokens = n_gnn_toks
+        self.prepare_projector()
+
+        # self.mlp_hidden_channels = self.gnn.out_channels
+        # self.mlp_out_channels = projector_out_channels
+        # self.mlp_out_tokens = n_gnn_toks
+    
+    def prepare_projector(self):
+        projector_in_channels = self.gnn.layers[-1].out_channels
+        self.projector = torch.nn.Sequential(
+            torch.nn.Linear(
+                projector_in_channels, self.projector_out_channels * self.n_gnn_toks
+            ),
+            torch.nn.Unflatten(-1, (self.n_gnn_toks, self.projector_out_channels)),
+        ).to(self.llm.device)
 
     def encode_graph(self, data):
         return self.gnn(data.x, data.edge_index, batch=data.batch, edge_attr=data.edge_attr)
@@ -111,9 +122,10 @@ class NodeGRetriever(BaseGLM):
             x = x[node_id]
             
         # add a batch dimension
-        xs = [x]
+        # xs = [x]
             
-        # x = self.projector(x) # no projector for now
+        x = self.projector(x)
+        xs = [x]
         # print(x.shape)
         # xs = [hi.squeeze(0) for hi in x.split(1, dim=0)]
         # print(len(xs))
@@ -132,9 +144,11 @@ class NodeGRetriever(BaseGLM):
 
         # Handle questions without node features:
         batch_unique = data.batch.unique()
-        batch_size = len(data.question)
-        if len(batch_unique) < batch_size:
-            xs = [xs[i] if i in batch_unique else None for i in range(batch_size)]
+        if len(batch_unique) > 0:
+            xs = [xs[0][batch_unique == i] for i in batch_unique]
+        # batch_size = len(data.question)
+        # if len(batch_unique) < batch_size:
+        #     xs = [xs[i] if i in batch_unique else None for i in range(batch_size)]
 
         # print(xs.shape)
         (
