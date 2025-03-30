@@ -156,10 +156,10 @@ class KGQABaseDataset(BaseDataset):
         return ['train_data.pt', 'val_data.pt', 'test_data.pt']
 
     def process(self) -> None:
-        import datasets
+        from datasets import load_dataset
         import pandas as pd
 
-        datasets = datasets.load_dataset(self.dataset_name)
+        datasets = load_dataset(self.dataset_name)
 
         device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
         model_name = 'sentence-transformers/all-roberta-large-v1'
@@ -173,7 +173,7 @@ class KGQABaseDataset(BaseDataset):
             questions = [example["question"] for example in dataset]
             question_embs = model.encode(
                 questions,
-                batch_size=256,
+                batch_size=54,
                 output_device='cpu',
             )
 
