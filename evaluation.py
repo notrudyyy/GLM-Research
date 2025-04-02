@@ -228,7 +228,7 @@ def train_with_lightning(model, train_loader, val_loader, epochs: int):
         dirpath=f"{FLAGS.save_dir}/{FLAGS.method}/",
         filename=f"projector_{FLAGS.dataset}_seed_{FLAGS.seed}",
         monitor="val_loss",
-        enable_version_counter=False,
+        enable_version_counter=True,
     )
 
     trainer = pl.Trainer(
