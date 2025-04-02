@@ -233,7 +233,7 @@ class NodeGRetrieverLightningModule(pl.LightningModule):
         self.log("train_loss", loss)
         return loss
     
-    def training_step(self, batch, batch_idx):
+    def validation_step(self, batch, batch_idx):
         loss = self(batch)
         self.log("val_loss", loss)
         return loss

@@ -13,10 +13,9 @@ from src.data.evaluators import get_evaluator
 from src.models.glm.base import BaseGLM
 from src.models import get_glm, get_glm_lightning_module
 from src.data import CoraDataset, NodeDataLoaderCollator, get_dataset
-from src.utils import remove_hook_from_module, load_llm_params
+from src.utils import remove_hook_from_module, load_llm_params, TimeModelCheckpoint
 
 # from pytorch_lightning.strategies import DDPStrategy
-from lightning.pytorch.callbacks import ModelCheckpoint
 from lightning.pytorch.strategies import DDPStrategy
 
 # Define command-line flags
@@ -231,7 +230,7 @@ def train_with_lightning(model, train_loader, val_loader, epochs: int):
         strategy = DDPStrategy()
     # Additional strategies (e.g., FSDP) can be added here based on FLAGS.strategy.
 
-    checkpoint_callback = ModelCheckpoint(
+    checkpoint_callback = TimeModelCheckpoint(
         dirpath=f"{FLAGS.save_dir}/{FLAGS.method}/",
         filename=f"projector_{FLAGS.dataset}_seed_{FLAGS.seed}",
         monitor="val_loss",

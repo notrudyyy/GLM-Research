@@ -16,11 +16,10 @@ from src.models.llm.llm_wrapper import LLM
 from src.models.glm.base import BaseGLM
 from src.models import get_glm, get_glm_lightning_module
 from src.data import CoraDataset
-from src.utils import remove_hook_from_module, load_llm_params
+from src.utils import remove_hook_from_module, load_llm_params, TimeModelCheckpoint
 from src.modifiers import Modifier, ContextModifier, GraphEmbModifier
 
 # from pytorch_lightning.strategies import DDPStrategy
-from lightning.pytorch.callbacks import ModelCheckpoint
 from lightning.pytorch.strategies import DDPStrategy
 
 

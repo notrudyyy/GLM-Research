@@ -3,6 +3,8 @@ import os
 import torch
 from accelerate.hooks import AlignDevicesHook
 from absl import logging
+from lightning.pytorch.callbacks import ModelCheckpoint
+from datetime import datetime
 
 # https://github.com/Lightning-AI/pytorch-lightning/issues/19731
 # https://github.com/Lightning-AI/pytorch-lightning/discussions/17878
@@ -62,3 +64,10 @@ def load_llm_params(file_path: str) -> dict:
     
     logging.info("Loaded LLM parameters from %s", file_path)
     return llm_params
+
+class TimeModelCheckpoint(ModelCheckpoint):
+    def _save_checkpoint(self, trainer, filepath):
+        filepath = filepath.split("/")
+        filepath[-1] = filepath[-1]+datetime.now().strftime("--%Y-%m-%d--%H-%M-%S")
+        filepath = "/".join(filepath)
+        super()._save_checkpoint(trainer, filepath)
