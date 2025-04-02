@@ -362,8 +362,8 @@ def main(argv):
     evaluator = get_evaluator(FLAGS.dataset)
     
     # modifier = ContextModifier("abcd")
-    # modifier = GraphEmbModifier()
-    modifier = None
+    modifier = GraphEmbModifier()
+    # modifier = None
 
     test_accuracy = evaluate(model.model, test_loader, evaluator, modifier)
     logging.info("Test accuracy: %.4f", test_accuracy)
