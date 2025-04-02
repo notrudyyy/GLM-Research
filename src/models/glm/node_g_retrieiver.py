@@ -235,7 +235,7 @@ class NodeGRetrieverLightningModule(pl.LightningModule):
     
     def validation_step(self, batch, batch_idx):
         loss = self(batch)
-        self.log("val_loss", loss)
+        self.log("val_loss", loss, batch_size=1, sync_dist=True)
         return loss
 
     def configure_optimizers(self):

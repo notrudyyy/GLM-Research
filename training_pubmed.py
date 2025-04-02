@@ -148,8 +148,8 @@ def create_dataloaders(
         collate_fn=NodeDataLoaderCollator(),
         num_workers=num_workers,
     )
-    val_loader = DataLoader(val_dataset, shuffle=False)
-    test_loader = DataLoader(test_dataset, shuffle=False)
+    val_loader = DataLoader(val_dataset, num_workers=num_workers, shuffle=False)
+    test_loader = DataLoader(test_dataset, num_workers=num_workers, shuffle=False)
     logging.info("Data loaders created.")
     return train_loader, val_loader, test_loader
 
