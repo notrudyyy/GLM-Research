@@ -123,8 +123,10 @@ class TEA_GLM(BaseGLM):
         if node_id is not None:
             x = x[node_id]
         x = self.projector(x)
+        # if node id is a list, we reshape from (n, num_tokens, d) to (1, n * num_tokens, d)
+        if isinstance(node_id, list):
+            x = x.view(1, -1, x.shape[-1])
         xs = [hi.squeeze(0) for hi in x.split(1, dim=0)]
-
         # Convert context dict to a string, if provided.
         con = []
         for i in range(len(data.question)):

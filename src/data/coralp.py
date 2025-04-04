@@ -38,19 +38,20 @@ class CoraLinkPredictionDataset(BaseDataset):
 
     def process(self):
         # Check raw data exists
-        raw_path = os.path.join(self.root, "cora_raw")
+        raw_root = self.root.replace("cora_link_prediction", "cora")
+        raw_path = os.path.join(raw_root, "cora_raw")
         assert os.path.exists(raw_path), f"Raw data not found at {raw_path}"
         
         # Load graph using Planetoid
         dataset = Planetoid(
-            root=os.path.join(self.root, "cora_pyg"),
+            root=os.path.join(raw_root, "cora_pyg"),
             name="Cora",
             transform=self.transform,
         )
         graph: Dataset | BaseData = dataset[0]
 
         # Retrieve original paper IDs from the raw content file
-        path = os.path.join(self.root, "cora_raw", "cora.content")
+        path = os.path.join(raw_root, "cora_raw", "cora.content")
         idx_features_labels = np.genfromtxt(path, dtype=np.dtype(str))
         original_ids = idx_features_labels[:, 0]  # paper IDs
 
@@ -106,7 +107,7 @@ class CoraLinkPredictionDataset(BaseDataset):
         node_texts: List[Dict[str, str]] = []
         # Read extraction file mapping (id -> filename part)
         pid_filename = {}
-        with open(os.path.join(self.root, "cora_raw/mccallum/cora/papers")) as f:
+        with open(os.path.join(raw_root, "cora_raw/mccallum/cora/papers")) as f:
             lines = f.readlines()
         for line in lines:
             parts = line.strip().split("\t")
@@ -129,7 +130,7 @@ class CoraLinkPredictionDataset(BaseDataset):
             abstract = "No available abstract"
             if original_id in pid_filename:
                 fn = pid_filename[original_id]
-                extract_path = os.path.join(self.root, "cora_raw", "mccallum", "cora", "extractions", fn)
+                extract_path = os.path.join(raw_root, "cora_raw", "mccallum", "cora", "extractions", fn)
                 try:
                     with open(extract_path) as f:
                         lines = f.read().splitlines()
@@ -175,8 +176,7 @@ class CoraLinkPredictionDataset(BaseDataset):
             neg_pairs.append((u, v))
 
         # Define the question for link prediction.
-        QUESTION = ("Answer the following question: Does a link exist between these two papers? "
-                    "Please answer 'yes' or 'no'. Answer: ")
+        QUESTION = ("Answer the following question: Does there exist a citation relation between the two papers? Please answer 'yes' or 'no'. Answer: ")
 
         data_list = []
         # Process positive examples

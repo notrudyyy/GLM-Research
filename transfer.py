@@ -21,7 +21,7 @@ from src.utils import remove_hook_from_module, load_llm_params
 FLAGS = flags.FLAGS
 
 # Flags for model checkpoint and dataset selection
-flags.DEFINE_string("method", "glm-lite", "Method used for training.")
+flags.DEFINE_string("method", "tea-glm", "Method used for training.")
 flags.DEFINE_string(
     "source_dataset",
     "cora",
@@ -131,7 +131,7 @@ def evaluate(model: BaseGLM, loader, evaluator: DatasetEvaluator, modifier: Opti
             gts.extend(label)
 
     accuracy = evaluator(preds, gts)
-    for p, g in zip(evaluator.preds, evaluator.gts):
+    for p, g in zip(preds, gts):
         logging.info("Prediction: %s, Ground truth: %s", p, g)
     return accuracy
 

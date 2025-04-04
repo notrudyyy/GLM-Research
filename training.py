@@ -66,6 +66,7 @@ flags.DEFINE_string(
 )
 flags.DEFINE_string("save_dir", "models", "Directory to save the model checkpoints")
 flags.DEFINE_bool("evaluate_only", False, "Whether to only evaluate the model.")
+flags.DEFINE_string("ckpt_path", None, "Path to the checkpoint for evaluation.")
 
 
 def load_dataset(root: str) -> CoraDataset:
@@ -247,7 +248,12 @@ def train_with_lightning(model, train_loader, val_loader, epochs: int):
         strategy=strategy,
         callbacks=[checkpoint_callback],
     )
-    trainer.fit(model=model, train_dataloaders=train_loader, val_dataloaders=val_loader)
+    
+    if FLAGS.ckpt_path:
+        logging.info("Loading checkpoint from %s", FLAGS.ckpt_path)
+        trainer.fit(model=model, train_dataloaders=train_loader, val_dataloaders=val_loader, ckpt_path=FLAGS.ckpt_path)
+    else:
+        trainer.fit(model=model, train_dataloaders=train_loader, val_dataloaders=val_loader)
     logging.info("Training with Lightning completed.")
 
     # load the best model
