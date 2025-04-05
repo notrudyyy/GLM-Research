@@ -191,13 +191,10 @@ class GraphSpec:
             features.append(node.y)
             features.append(float(node.disabled_access)) # Convert bool to float
             features.append(float(node.has_rail))       # Convert bool to float
-            # Categorical (using mappers) - Use one-hot encoding
+            # Categorical (using mappers) - Use index encoding
             for key in ['architecture', 'cleanliness', 'music', 'size']:
                 mapping = feature_mappers['node'][key]
-                one_hot = torch.zeros(len(mapping), dtype=torch.float)
-                if node[key] in mapping:
-                    one_hot[mapping[node[key]]] = 1.0
-                features.extend(one_hot.tolist()) # Flatten one-hot vector
+                features.append(float(mapping[node[key]]+1))
             node_features.append(features)
 
         x = torch.tensor(node_features, dtype=torch.float)
@@ -225,31 +222,22 @@ class GraphSpec:
                 # --- Edge Features (edge_attr) ---
                 line = self.lines.get(edge.line_id)
                 features = []
-                # Categorical from EdgeSpec (one-hot)
+                # Categorical from EdgeSpec (index)
                 for key in ['line_color', 'line_stroke']:
                     mapping = feature_mappers['edge'][key]
-                    one_hot = torch.zeros(len(mapping), dtype=torch.float)
-                    if edge[key] in mapping:
-                        one_hot[mapping[edge[key]]] = 1.0
-                    features.extend(one_hot.tolist())
+                    features.append(float(mapping[edge[key]]+1))
 
                 # Features from LineSpec (if line exists)
                 if line:
                     # Boolean
                     features.append(float(line.has_aircon))
-                     # Categorical (one-hot)
+                     # Categorical (index)
                     key = 'built'
                     mapping = feature_mappers['line'][key]
-                    one_hot = torch.zeros(len(mapping), dtype=torch.float)
-                    if line[key] in mapping:
-                         one_hot[mapping[line[key]]] = 1.0
-                    features.extend(one_hot.tolist())
+                    features.append(float(mapping[line[key]]+1))
                 else:
                     # Handle case where line is missing (append zeros for consistency)
-                    features.append(0.0) # has_aircon
-                    key = 'built'
-                    mapping = feature_mappers['line'][key]
-                    features.extend([0.0] * len(mapping)) # built one-hot
+                    features.extend([0.0, 0.0]) # has_aircon, built_idx
 
                 # Add features for both edge directions
                 edge_attrs.append(features)
