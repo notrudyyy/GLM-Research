@@ -617,13 +617,10 @@ class GraphGenerator:
 
     def generate(self) -> 'GraphGenerator':
         """Runs the full graph generation pipeline."""
-        logger.info("Starting graph generation...")
+        logger.debug("Starting graph generation...")
         self.gen_lines()
-        logging.info(f"Generated {len(self.line_set)} lines.")
         self.gen_stations_along_lines()
-        logging.info(f"Generated {len(self.station_gen_set)} stations along lines.")
         self.coalesce_nearby_stations()
-        logging.info(f"Coalesced stations, now {len(self.current_nodes)} unique stations.")
         self.gen_edges()
 
         if self.args.int_names:
@@ -637,7 +634,7 @@ class GraphGenerator:
             self.ensure_connectivity()
         # --- End of added step ---
 
-        logger.info("Graph generation complete.")
+        logger.debug("Graph generation complete.")
         return self # Return self for potential chaining
 
     def draw(self, filename="./graph.png"):

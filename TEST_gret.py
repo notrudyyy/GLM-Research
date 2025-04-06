@@ -23,11 +23,11 @@ FLAGS = flags.FLAGS
 
 flags.DEFINE_string("method", "node-g-retriever", "Method to use for training.")
 flags.DEFINE_string("root", "datasets", "Root directory for raw and processed data.")
-flags.DEFINE_string("dataset", "expla_graphs", "The dataset to use.")
+flags.DEFINE_string("dataset", "clegr-facts", "The dataset to use.")
 flags.DEFINE_integer("seed", 0, "The random seed.")
 flags.DEFINE_integer("batch_size", 2, "Batch size for the training DataLoader.")
 flags.DEFINE_float("lr", 1e-3, "Learning rate for the optimizer.")
-flags.DEFINE_integer("epochs", 1, "Number of epochs for training with Lightning.")
+flags.DEFINE_integer("epochs", 30, "Number of epochs for training with Lightning.")
 flags.DEFINE_integer(
     "manual_epochs", 5, "Number of epochs for manual training (if not using Lightning)."
 )

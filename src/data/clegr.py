@@ -2,6 +2,8 @@ import os
 import pickle
 from typing import Any
 
+import torch
+
 from src.data.base import BaseDataset
 from src.data.gqa.generate import generate_pyg_dataset, filter_question_forms
 from src.data.gqa.args import get_args
@@ -22,10 +24,16 @@ class CLEGRFactsDataset(BaseDataset):
             force_reload=force_reload,
         )
         self.type = "factual_recall"
-        self.preprocessor_llm = preprocessor_llm
+        # self.preprocessor_llm = preprocessor_llm.llm
+        # self.preprocessor_tokenizer = preprocessor_llm.tokenizer
+        # self.word_embedding = preprocessor_llm.word_embedding
         # Load processed data
         self.load(self.processed_paths[0])
         self.mappers = pickle.load(open(self.processed_paths[1], "rb"))
+        
+        print(self.mappers)
+        
+        
         
     @property
     def processed_file_names(self) -> list[str]:
@@ -57,3 +65,22 @@ class CLEGRFactsDataset(BaseDataset):
         
     def split(self, seed, split_ratio = (0.6, 0.2, 0.2)):
         return super().split(seed, split_ratio)
+
+    def get_embedding(self, words):
+        # Use the preprocessor LLM and tokenizer to get the embedding
+        print(words)
+        # tokenize the words
+        input_ids = self.preprocessor_tokenizer(
+            words,
+            add_special_tokens=False,
+            return_tensors="pt",
+        ).input_ids.squeeze(1)
+        print(input_ids.shape)
+        print(input_ids)
+        
+        # get the embeddings
+        with torch.no_grad():
+            embeddings = self.word_embedding(input_ids)
+            
+        print(embeddings.shape)
+        print(embeddings)
