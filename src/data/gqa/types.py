@@ -181,14 +181,14 @@ class GraphSpec:
         node_features = []
         # Define the order of features consistently
         node_feature_order = [
-            'x', 'y', 'disabled_access', 'has_rail', # Numerical/Boolean first
+            'disabled_access', 'has_rail', # Numerical/Boolean first
             'architecture', 'cleanliness', 'music', 'size' # Categorical
         ]
         for node in node_list:
             features = []
             # Numerical / Boolean
-            features.append(node.x)
-            features.append(node.y)
+            # features.append(node.x)
+            # features.append(node.y)
             features.append(float(node.disabled_access)) # Convert bool to float
             features.append(float(node.has_rail))       # Convert bool to float
             # Categorical (using mappers) - Use index encoding

@@ -64,7 +64,23 @@ class CLEGRFactsDataset(BaseDataset):
             pickle.dump(feature_mappers, f)
         
     def split(self, seed, split_ratio = (0.6, 0.2, 0.2)):
-        return super().split(seed, split_ratio)
+        train_size = int(len(self) * split_ratio[0])
+        val_size = int(len(self) * split_ratio[1])
+        test_size = len(self) - train_size - val_size
+        
+        num_samples = len(self)
+        
+        # give first train_size samples to train, next val_size samples to val, and rest to test
+        
+        train_indices = list(range(0, train_size))
+        val_indices = list(range(train_size, train_size + val_size))
+        test_indices = list(range(train_size + val_size, num_samples))
+        
+        return {
+            "train": train_indices,
+            "val": val_indices,
+            "test": test_indices,
+        }
 
     def get_embedding(self, words):
         # Use the preprocessor LLM and tokenizer to get the embedding
