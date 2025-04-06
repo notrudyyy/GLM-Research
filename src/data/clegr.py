@@ -6,7 +6,7 @@ from src.data.base import BaseDataset
 from src.data.gqa.generate import generate_pyg_dataset, filter_question_forms
 from src.data.gqa.args import get_args
 
-class CLEGRDataset(BaseDataset):
+class CLEGRFactsDataset(BaseDataset):
     def __init__(
         self,
         root: str,
@@ -14,14 +14,14 @@ class CLEGRDataset(BaseDataset):
         force_reload: bool = False,
         preprocessor_llm: Any = None,
     ):
-        self.draw_dir = os.path.join(root, 'clegr', 'drawings')
+        self.draw_dir = os.path.join(root, 'clegr-facts', 'drawings')
         super().__init__(
-            dataset_name="clegr",
+            dataset_name="clegr-facts",
             root=root,
             transform=transform,
             force_reload=force_reload,
         )
-        self.type = "reasoning"
+        self.type = "factual_recall"
         self.preprocessor_llm = preprocessor_llm
         # Load processed data
         self.load(self.processed_paths[0])
@@ -33,6 +33,7 @@ class CLEGRDataset(BaseDataset):
     
     def process(self):
         args = get_args()
+        setattr(args, "group", "NodePropertyAlignment")
         forms_to_use = filter_question_forms(args)
         dataset, feature_mappers = generate_pyg_dataset(
             args=args,
@@ -53,4 +54,6 @@ class CLEGRDataset(BaseDataset):
         # Save the mappers
         with open(self.processed_paths[1], "wb") as f:
             pickle.dump(feature_mappers, f)
-            
+        
+    def split(self, seed, split_ratio = (0.6, 0.2, 0.2)):
+        return super().split(seed, split_ratio)

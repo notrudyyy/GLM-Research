@@ -16,7 +16,7 @@ def get_args():
                         help="Directory to save the generated PyG dataset and mappers")
 
     # --- Generation Size ---
-    parser.add_argument('--count', type=int, default=10,
+    parser.add_argument('--count', type=int, default=10000,
                         help="Target number of (Graph, Question, Answer) tuples to generate")
     parser.add_argument('--questions-per-graph', type=int, default=5,
                         help="Number of (Q,A) pairs to attempt generating per graph")
@@ -34,7 +34,7 @@ def get_args():
                         help="Allow generating disconnected graphs (for testing purposes)")
 
     # --- Debugging & Logging ---
-    parser.add_argument('--log-level', type=str, default='INFO', choices=['DEBUG', 'INFO', 'WARNING', 'ERROR', 'CRITICAL'],
+    parser.add_argument('--log-level', type=str, default='DEBUG', choices=['DEBUG', 'INFO', 'WARNING', 'ERROR', 'CRITICAL'],
                         help="Set the logging level")
     parser.add_argument('--draw', action='store_true',
                         help="Draw images of the first few generated graphs (saved to output dir)")

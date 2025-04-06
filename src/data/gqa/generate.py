@@ -1,6 +1,6 @@
 import uuid
 import sys
-import logging
+from absl import logging
 import random
 from tqdm import tqdm
 from collections import Counter
@@ -14,8 +14,6 @@ from .questions import question_forms, QuestionForm
 from .generate_graph import GraphGenerator
 from .types import GraphSpec
 from .args import *
-
-logger = logging.getLogger(__name__)
 
 # --- Helper Functions ---
 
@@ -40,10 +38,10 @@ def filter_question_forms(args) -> List[QuestionForm]:
             forms_to_use.append(form)
 
     if not forms_to_use:
-        logger.error("No question forms match the specified filters (--group/--type-prefix).")
+        logging.error("No question forms match the specified filters (--group/--type-prefix).")
         sys.exit(1) # Exit if no questions can be generated
 
-    logger.info(f"Using {len(forms_to_use)} question forms based on filters.")
+    logging.info(f"Using {len(forms_to_use)} question forms based on filters.")
     return forms_to_use
 
 
@@ -71,7 +69,7 @@ def generate_pyg_dataset(args, forms_to_use: List[QuestionForm], output_dir: Pat
     feature_mappers: Dict[str, Dict[str, Dict[str, int]]] = {"node": {}, "edge": {}, "line": {}}
     mappers_initialized = False
 
-    logger.info(f"Targeting {total_gqa_target} (Graph, Question, Answer) tuples.")
+    logging.info(f"Targeting {total_gqa_target} (Graph, Question, Answer) tuples.")
     pbar = tqdm(total=total_gqa_target, desc="Generating GQA pairs")
 
     while total_questions_generated < total_gqa_target:
@@ -93,20 +91,20 @@ def generate_pyg_dataset(args, forms_to_use: List[QuestionForm], output_dir: Pat
             if not mappers_initialized:
                 feature_mappers = current_mappers
                 mappers_initialized = True
-                logger.info("Initialized feature mappers from the first graph.")
+                logging.info("Initialized feature mappers from the first graph.")
             else:
                 # Check for new categories and update (log warnings)
                 for domain in ["node", "edge", "line"]:
                      for prop, current_mapping in current_mappers[domain].items():
                          if prop not in feature_mappers[domain]:
-                              logger.warning(f"New property '{prop}' found in domain '{domain}'. Adding to mappers.")
+                              logging.warning(f"New property '{prop}' found in domain '{domain}'. Adding to mappers.")
                               feature_mappers[domain][prop] = current_mapping
                          else:
                               existing_mapping = feature_mappers[domain][prop]
                               for value, index in current_mapping.items():
                                    if value not in existing_mapping:
                                        new_index = len(existing_mapping)
-                                       logger.warning(f"New value '{value}' for '{domain}.{prop}'. Adding with index {new_index}.")
+                                       logging.warning(f"New value '{value}' for '{domain}.{prop}'. Adding with index {new_index}.")
                                        existing_mapping[value] = new_index
 
 
@@ -122,13 +120,15 @@ def generate_pyg_dataset(args, forms_to_use: List[QuestionForm], output_dir: Pat
             # pyg_data.question_funcs = [] # List[Dict] - Functional representations
 
         except Exception as e:
-            logger.warning(f"Graph generation or PyG conversion failed: {e}", exc_info=args.log_level.upper()=="DEBUG")
+            logging.warning(f"Graph generation or PyG conversion failed: {e}", exc_info=args.log_level.upper()=="DEBUG")
             graph_generation_failures += 1
             # Avoid infinite loop if graph gen always fails
             if graph_generation_failures > max(10, total_gqa_target // 10):
-                 logger.error("Too many graph generation failures. Stopping.")
+                 logging.error("Too many graph generation failures. Stopping.")
                  raise RuntimeError("Stopping due to excessive graph generation failures.") from e
             continue # Skip to next graph attempt
+        
+        logging.debug(f"Generated graph {graph_spec.id[:8]} with {len(graph_spec.nodes)} nodes and {len(graph_spec.edges)} edges.")
 
         # --- 4. Generate Questions for this Graph ---
         questions_added_for_this_graph = 0
@@ -169,61 +169,65 @@ def generate_pyg_dataset(args, forms_to_use: List[QuestionForm], output_dir: Pat
                     pbar.update(1)
                 else:
                     # Generation failed expectedly (e.g., invalid args/answer, ValueError)
+                    logging.debug(f"Question generation failed for form {form.type_string}: {q_spec} -> {answer}")
                     question_generation_failures += 1
 
             except Exception as e:
                  # Unexpected error during question generation
-                 logger.error(f"Unexpected error generating question type {form.type_string}: {e}", exc_info=True)
+                 logging.error(f"Unexpected error generating question type {form.type_string}: {e}", exc_info=True)
                  question_generation_failures += 1 # Count as failure
 
             if total_questions_generated >= total_gqa_target:
                  break # Reached target total
+             
+        logging.debug(f"Graph {graph_spec.id[:8]} generated {questions_added_for_this_graph} questions.")
+    
 
         # Optional: Draw graph image if requestedz
         if args.draw and total_graphs_generated <= 10: # Limit drawing
                 draw_filename = output_dir / f"graph_{graph_spec.id[:8]}_{total_graphs_generated}.png"
                 graph_generator.draw(str(draw_filename))
         # elif pyg_data and not pyg_data.questions:
-        #      logger.debug(f"Graph {graph_spec.id[:8]} generated no valid questions.")
+        #      logging.debug(f"Graph {graph_spec.id[:8]} generated no valid questions.")
 
         if total_questions_generated >= total_gqa_target:
              break # Exit main generation loop
 
 
     pbar.close()
-    logger.info("-" * 30)
-    logger.info("Generation Summary:")
-    logger.info(f"  Target GQA pairs: {total_gqa_target}")
-    logger.info(f"  Generated GQA pairs: {total_questions_generated}")
-    logger.info(f"  Generated Graphs: {total_graphs_generated}")
-    logger.info(f"  Generated PyG Data objects: {len(dataset)}")
-    logger.info(f"  Graph Generation Failures: {graph_generation_failures}")
-    logger.info(f"  Question Generation Failures (Expected): {question_generation_failures}")
-    logger.info("-" * 30)
-    logger.info("Success Rate per Question Type:")
+    logging.info("-" * 30)
+    logging.info("Generation Summary:")
+    logging.info(f"  Target GQA pairs: {total_gqa_target}")
+    logging.info(f"  Generated GQA pairs: {total_questions_generated}")
+    logging.info(f"  Generated Graphs: {total_graphs_generated}")
+    logging.info(f"  Generated PyG Data objects: {len(dataset)}")
+    logging.info(f"  Graph Generation Failures: {graph_generation_failures}")
+    logging.info(f"  Question Generation Failures (Expected): {question_generation_failures}")
+    logging.info("-" * 30)
+    logging.info("Success Rate per Question Type:")
     for form_type in sorted(form_try_count.keys()):
          tries = form_try_count[form_type]
          successes = form_success_count.get(form_type, 0)
          rate = (successes / tries * 100) if tries > 0 else 0
-         logger.info(f"  - {form_type}: {successes}/{tries} ({rate:.1f}%)")
+         logging.info(f"  - {form_type}: {successes}/{tries} ({rate:.1f}%)")
          if tries > 0 and successes == 0:
-             logger.warning(f"    Question type {form_type} never succeeded.")
+             logging.warning(f"    Question type {form_type} never succeeded.")
          elif tries > 0 and successes < tries * 0.5: # Warn if low success rate
-              logger.warning(f"    Question type {form_type} has low success rate ({rate:.1f}%).")
-    logger.info("-" * 30)
+              logging.warning(f"    Question type {form_type} has low success rate ({rate:.1f}%).")
+    logging.info("-" * 30)
     
     # example datapoint
     if dataset:
         example_graph = dataset[0]
-        logger.info(f"Example graph {example_graph}:")
-    logger.info("-" * 30)
-    logger.info("Dataset generation completed.")
-    logger.info("Feature mappers:")
+        logging.info(f"Example graph {example_graph}:")
+    logging.info("-" * 30)
+    logging.info("Dataset generation completed.")
+    logging.info("Feature mappers:")
     for domain, mappers in feature_mappers.items():
-        logger.info(f"  {domain}:")
+        logging.info(f"  {domain}:")
         for prop, mapping in mappers.items():
-            logger.info(f"    {prop}: {len(mapping)} unique values")
-    logger.info("-" * 30)
+            logging.info(f"    {prop}: {len(mapping)} unique values")
+    logging.info("-" * 30)
 
     return dataset, feature_mappers
 
@@ -233,12 +237,12 @@ def gen():
     # --- Logging Setup ---
     log_level_name = args.log_level.upper()
     log_level = getattr(logging, log_level_name, logging.INFO)
-    logging.basicConfig(level=log_level, format='%(asctime)s - %(levelname)s - %(name)s - %(message)s', stream=sys.stdout)
+    logging.set_verbosity(log_level)
     # Optionally set lower level for specific modules if needed for debugging
-    # logging.getLogger('gqa.generate_graph').setLevel(log_level)
-    # logging.getLogger('gqa.functional').setLevel(log_level)
+    # logging.getlogging('gqa.generate_graph').setLevel(log_level)
+    # logging.getlogging('gqa.functional').setLevel(log_level)
 
-    logger.info(f"Starting dataset generation with args: {args}")
+    logging.info(f"Starting dataset generation with args: {args}")
 
     # --- Prepare Output ---
     output_dir = Path("./data_pyg") # New directory for PyG output
@@ -248,8 +252,8 @@ def gen():
     dataset_filename = output_dir / f"{dataset_name}.pt"
     mappers_filename = output_dir / f"{dataset_name}_mappers.pkl"
 
-    logger.info(f"Output dataset will be saved to: {dataset_filename}")
-    logger.info(f"Feature mappers will be saved to: {mappers_filename}")
+    logging.info(f"Output dataset will be saved to: {dataset_filename}")
+    logging.info(f"Feature mappers will be saved to: {mappers_filename}")
 
     # --- Filter Question Forms ---
     forms_to_use = filter_question_forms(args)
@@ -259,23 +263,23 @@ def gen():
         pyg_dataset, feature_mappers = generate_pyg_dataset(args, forms_to_use, output_dir)
 
         if not pyg_dataset:
-            logger.warning("Generation finished, but the dataset is empty.")
+            logging.warning("Generation finished, but the dataset is empty.")
             sys.exit(0) # Exit cleanly if no data was generated
 
         # --- Save Dataset and Mappers ---
-        logger.info(f"Saving PyG dataset ({len(pyg_dataset)} graphs) to {dataset_filename}...")
+        logging.info(f"Saving PyG dataset ({len(pyg_dataset)} graphs) to {dataset_filename}...")
         torch.save(pyg_dataset, dataset_filename)
-        logger.info("Dataset saved.")
+        logging.info("Dataset saved.")
 
-        logger.info(f"Saving feature mappers to {mappers_filename}...")
+        logging.info(f"Saving feature mappers to {mappers_filename}...")
         with open(mappers_filename, 'wb') as f:
             pickle.dump(feature_mappers, f)
-        logger.info("Mappers saved.")
+        logging.info("Mappers saved.")
 
-        logger.info("Generation process completed successfully.")
+        logging.info("Generation process completed successfully.")
 
     except Exception as e:
-        logger.critical(f"Dataset generation failed with an unhandled exception: {e}", exc_info=True)
+        logging.critical(f"Dataset generation failed with an unhandled exception: {e}", exc_info=True)
         sys.exit(1)
 
 # --- Main Execution ---
