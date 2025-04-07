@@ -50,6 +50,7 @@ class TEA_GLM(BaseGLM):
             torch.nn.Linear(
                 projector_in_channels, self.projector_out_channels * self.n_gnn_toks
             ),
+            torch.nn.ReLU(),
             torch.nn.Unflatten(-1, (self.n_gnn_toks, self.projector_out_channels)),
         ).to(self.llm.device)
 
