@@ -87,15 +87,15 @@ class BaseGLM(torch.nn.Module):
         return generated_sequence
 
     def generate(self, inputs_embeds, attention_mask, max_length, **kwargs):
-        if "llama" in self.llm.model_name.lower():
-            return self.llm_generator.generate(
-                inputs_embeds=inputs_embeds,
-                attention_mask=attention_mask,
-                max_length=max_length,
-                **kwargs,
-            )
-        else:
-            return self._in_house_generate(inputs_embeds, attention_mask, max_length)
+        # if "llama" in self.llm.model_name.lower():
+        #     return self.llm_generator.generate(
+        #         inputs_embeds=inputs_embeds,
+        #         attention_mask=attention_mask,
+        #         max_length=max_length,
+        #         **kwargs,
+        #     )
+        # else:
+        return self._in_house_generate(inputs_embeds, attention_mask, max_length)
 
     def prepare_projector(self):
         r"""
