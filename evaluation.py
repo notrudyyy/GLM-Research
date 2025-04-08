@@ -24,7 +24,7 @@ from lightning.pytorch.strategies import DDPStrategy
 # Define command-line flags
 FLAGS = flags.FLAGS
 
-flags.DEFINE_string("method", "glm-lite", "Method to use for training.")
+flags.DEFINE_string("method", "tea-glm", "Method to use for training.")
 flags.DEFINE_string("root", "datasets", "Root directory for raw and processed data.")
 flags.DEFINE_string("dataset", "cora", "The dataset to use.")
 flags.DEFINE_integer("seed", 0, "The random seed.")
@@ -359,12 +359,8 @@ def main(argv):
     )
 
     evaluator = get_evaluator(FLAGS.dataset)
-    
-    # modifier = ContextModifier("abcd")
-    modifier = GraphEmbModifier()
-    # modifier = None
 
-    test_accuracy = evaluate(model.model, test_loader, evaluator, modifier)
+    test_accuracy = evaluate(model.model, test_loader, evaluator)
     logging.info("Test accuracy: %.4f", test_accuracy)
 
 

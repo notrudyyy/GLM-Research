@@ -32,7 +32,7 @@ class BaseGLM(torch.nn.Module):
         self.n_gnn_toks = n_gnn_toks
         self.projector_out_channels = projector_out_channels
         self.projector = None
-        self.EOS_TOKEN = '[/s]'
+        self.EOS_TOKEN_ID = llm.tokenizer("[/s]", add_special_tokens=False).input_ids[0]
 
     def __repr__(self):
         return (
@@ -75,7 +75,7 @@ class BaseGLM(torch.nn.Module):
             next_token_id = next_token_logits.argmax(dim=-1, keepdim=True)
             
             # check if the next token is the end of sequence token
-            if next_token_id.item() == self.EOS_TOKEN:
+            if next_token_id.item() == self.EOS_TOKEN_ID:
                 break
             generated_tokens.append(next_token_id)
 
