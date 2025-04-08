@@ -101,7 +101,7 @@ class GRetriever(BaseGLM):
             torch.nn.Linear(
                 self.mlp_hidden_channels, self.mlp_out_channels * self.mlp_out_tokens
             ),
-            torch.nn.ReLU(),
+            # torch.nn.ReLU(),
             torch.nn.Unflatten(-1, (self.mlp_out_tokens, self.mlp_out_channels)),
         ).to(self.llm.device)
 
