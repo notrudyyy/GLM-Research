@@ -233,7 +233,7 @@ def main(argv):
             entity=FLAGS.wandb_entity,
             config=FLAGS.flag_values_dict(),
             mode=FLAGS.wandb_mode,
-            name=f"{FLAGS.method}_{FLAGS.dataset}_seed{FLAGS.seed}_trial{FLAGS.trial}_{FLAGS.modifier}_frac_{FLAGS.modify_fraction}",
+            name=f"{FLAGS.method}_{FLAGS.dataset}_{FLAGS.llm_model_name}_seed{FLAGS.seed}_trial{FLAGS.trial}_{FLAGS.modifier}_frac_{FLAGS.modify_fraction}",
         )
 
     torch.set_float32_matmul_precision("high")
