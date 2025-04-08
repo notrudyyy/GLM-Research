@@ -103,11 +103,16 @@ class CLEGRFactsDataset(BaseDataset):
             self.reverse_map_edge[cls][idx] = "not available"
         
         data_list = []
+        
+        question_suffix = " Answer in one word.\n\nAnswer: "
             
         for data in tqdm(dataset):
             new_data = data.clone()            
             node_features = self.node_text_embed(data.x)
             edge_attr = self.edge_text_embed(data.edge_attr)
+            
+            new_question = data.question + question_suffix
+            new_data.question = new_question
             
             new_data.x = node_features
             new_data.edge_attr = edge_attr
