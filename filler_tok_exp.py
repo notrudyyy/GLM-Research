@@ -66,6 +66,10 @@ flags.DEFINE_string(
     "Modifier to use for the model. Options: 'graph', 'context'.",
 )
 
+flags.DEFINE_float(
+    "modify_fraction", 1.0, "Fraction of tokens or embeddings to modify."
+)
+
 # wandb-related flags
 flags.DEFINE_bool("use_wandb", True, "Enable Weights & Biases logging.")
 flags.DEFINE_string("wandb_project", "glm-proj", "wandb project name.")
@@ -229,7 +233,7 @@ def main(argv):
             entity=FLAGS.wandb_entity,
             config=FLAGS.flag_values_dict(),
             mode=FLAGS.wandb_mode,
-            name=f"{FLAGS.method}_{FLAGS.dataset}_seed{FLAGS.seed}_trial{FLAGS.trial}_{FLAGS.modifier}",
+            name=f"{FLAGS.method}_{FLAGS.dataset}_seed{FLAGS.seed}_trial{FLAGS.trial}_{FLAGS.modifier}_frac_{FLAGS.modify_fraction}",
         )
 
     torch.set_float32_matmul_precision("high")
@@ -279,16 +283,19 @@ def main(argv):
 
     if FLAGS.modifier == "context":
         modifier = ContextModifier(
-            filler=get_random_filler_word(FLAGS.trial)
+            filler=get_random_filler_word(FLAGS.trial),
+            fraction=FLAGS.modify_fraction,
         )
     elif FLAGS.modifier == "graph":
         modifier = GraphEmbModifier(
-            llm=model.model.llm, filler=get_random_filler_word(FLAGS.trial)
+            llm=model.model.llm,
+            filler=get_random_filler_word(FLAGS.trial),
+            fraction=FLAGS.modify_fraction,
         )
     else:
         logging.error("Invalid modifier type: %s", FLAGS.modifier)
         raise ValueError(f"Invalid modifier type: {FLAGS.modifier}")
-    
+
     test_accuracy = evaluate(model.model, test_loader, evaluator, modifier=modifier)
     logging.info("Test accuracy with modifier: %.4f", test_accuracy)
 
