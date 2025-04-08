@@ -14,7 +14,7 @@ class PubMedDataset(BaseDataset):
             transform=transform,
             force_reload=force_reload,
         )
-        self.type = "node_classification"
+        self.type = "node"
         self.preprocessor_llm = preprocessor_llm
 
         # load processed data list and graph data

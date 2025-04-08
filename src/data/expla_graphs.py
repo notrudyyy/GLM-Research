@@ -18,7 +18,7 @@ class ExplaGraphsDataset(BaseDataset):
             force_reload=force_reload,
         )
         self.preprocessor_llm = preprocessor_llm
-        self.graph_type = "Explanation Graph"
+        self.type = "graph"
         
         # Load processed data list (will trigger process() if not already done)
         self.load(self.processed_paths[0])
@@ -76,7 +76,7 @@ class ExplaGraphsDataset(BaseDataset):
         """
         Splits the dataset indices into training, validation, and test sets.
         """
-        num_samples = len(self._data_list)
+        num_samples = len(self)
         rng = np.random.RandomState(seed)
         indices = rng.permutation(num_samples)
         train_split = int(num_samples * split_ratio[0])

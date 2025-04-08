@@ -11,7 +11,7 @@ class GNNTrainer:
         model: nn.Module,
         dataset,
         device: torch.device,
-        task_level: Literal["node_classification", "graph_classification"],
+        task_level: Literal["node", "graph"],
         FLAGS,
         param_dict,
     ):

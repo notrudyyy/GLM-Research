@@ -27,7 +27,7 @@ class CLEGRFactsDataset(BaseDataset):
             transform=transform,
             force_reload=force_reload,
         )
-        self.type = "factual_recall"
+        self.type = "graph"
         # self.preprocessor_llm = preprocessor_llm.llm
         # self.preprocessor_tokenizer = preprocessor_llm.tokenizer
         # self.word_embedding = preprocessor_llm.word_embedding

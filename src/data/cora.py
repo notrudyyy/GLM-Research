@@ -26,7 +26,7 @@ class CoraDataset(BaseDataset):
             force_reload=force_reload,
         )
         
-        self.type = "node_classification"
+        self.type = "node"
 
         self.preprocessor_llm = preprocessor_llm
 
