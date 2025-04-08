@@ -118,6 +118,8 @@ class TEA_GLM(BaseGLM):
     def inference(self, data, max_out_tokens: int, modifier: Optional[Modifier] =None):
         self.llm.eval()
 
+        data = data.to(self.llm.device)
+
         # Extract optional fields if they exist.
         node_id = data.node_id if hasattr(data, "node_id") else None
         context = data.context if hasattr(data, "context") else None

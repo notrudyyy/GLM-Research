@@ -23,6 +23,7 @@ FLAGS = flags.FLAGS
 flags.DEFINE_string("method", "glm-lite", "Method to use for training.")
 flags.DEFINE_string("root", "datasets", "Root directory for raw and processed data.")
 flags.DEFINE_string("dataset", "cora", "The dataset to use.")
+flags.DEFINE_integer("num_gpus", 1, "For multi-gpu training.")
 flags.DEFINE_integer("seed", 0, "The random seed.")
 flags.DEFINE_integer("batch_size", 2, "Batch size for the training DataLoader.")
 flags.DEFINE_float("lr", 1e-3, "Learning rate for the optimizer.")
@@ -53,9 +54,9 @@ flags.DEFINE_bool("evaluate_only", False, "Whether to only evaluate the model.")
 flags.DEFINE_string("ckpt_path", None, "Checkpoint path for evaluation.")
 
 
-def load_dataset(root: str) -> BaseDataset:
+def load_dataset(root: str, dataset_name: str) -> BaseDataset:
     try:
-        dataset = get_dataset()(root=root)
+        dataset = get_dataset(dataset_name=dataset_name)(root=root)
     except AssertionError as error:
         logging.error("Error during processing: %s", error)
         raise
@@ -120,7 +121,7 @@ def train_with_lightning(model, train_loader, val_loader, epochs: int, wandb_log
         max_epochs=epochs,
         log_every_n_steps=200,
         accelerator=FLAGS.accelerator,
-        devices="auto",
+        devices=FLAGS.num_gpus,
         strategy=strategy,
         callbacks=[checkpoint_callback],
         logger=wandb_logger,
@@ -169,6 +170,10 @@ def evaluate(model: BaseGLM, loader, evaluator: DatasetEvaluator):
 
 
 def main(argv):
+    if FLAGS.num_gpus > 1:
+        local_rank = int(os.environ.get("LOCAL_RANK", 0))
+        torch.cuda.set_device(f"cuda:{local_rank}")
+
     del argv
     logging.set_verbosity(getattr(logging, FLAGS.logging_level.upper(), None))
     torch.set_float32_matmul_precision("high")
@@ -183,7 +188,7 @@ def main(argv):
     )
 
     try:
-        dataset = load_dataset(FLAGS.root)
+        dataset = load_dataset(FLAGS.root, FLAGS.dataset)
     except Exception as e:
         logging.error("Dataset load failed: %s", e)
         return

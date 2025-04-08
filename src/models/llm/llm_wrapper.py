@@ -22,35 +22,6 @@ PAD_TOKEN_ID = 0
 PADDING_SIDE = 'left'
 
 
-def get_llm_kwargs(required_memory: int, dtype=torch.dtype) -> Dict[str, Any]:
-    torch.cuda.empty_cache()
-
-    gpu_memory: List[int] = []
-    for i in range(torch.cuda.device_count()):
-        gpu_memory.append(torch.cuda.mem_get_info(i)[0] // 1024**3)
-        # Use the minimum number of GPUs to fit the LLM on.
-        if sum(gpu_memory) >= required_memory:
-            break
-    
-    print(f"Available GPU memory: {gpu_memory} GiB")
-    print(f"Required GPU memory: {required_memory} GiB")
-
-    if sum(gpu_memory) < required_memory:
-        gpu_memory = []  # If not enough VRAM, use pure CPU.
-
-    kwargs = dict(revision='main')
-    if len(gpu_memory) > 0:
-        kwargs['max_memory'] = {
-            i: f'{memory}GiB'
-            for i, memory in enumerate(gpu_memory)
-        }
-        kwargs['low_cpu_mem_usage'] = True
-        kwargs['device_map'] = 'auto'
-        kwargs['torch_dtype'] = dtype
-
-    return kwargs
-
-
 class LLM(torch.nn.Module):
     r"""A wrapper around a Large Language Model (LLM) from HuggingFace.
 
@@ -75,10 +46,10 @@ class LLM(torch.nn.Module):
 
         from transformers import AutoModelForCausalLM, AutoTokenizer
 
-        # A rough heuristic on GPU memory requirements, e.g., we found that
-        # LLAMA2 (7B parameters) fits on a 85GB GPU.
-        required_memory = 85 * num_params / 7
-        kwargs = get_llm_kwargs(required_memory, dtype)
+        kwargs = dict(revision='main')
+        kwargs['low_cpu_mem_usage'] = True
+        kwargs['device_map'] = f"cuda:{torch.cuda.current_device()}"
+        kwargs['torch_dtype'] = dtype
 
         print(f"Setting up '{model_name}' with configuration: {kwargs}")
         self.tokenizer = AutoTokenizer.from_pretrained(
@@ -90,13 +61,8 @@ class LLM(torch.nn.Module):
         self.llm = AutoModelForCausalLM.from_pretrained(model_name, **kwargs)
         self.word_embedding = self.llm.model.get_input_embeddings()
 
-        if 'max_memory' not in kwargs:  # Pure CPU:
-            warnings.warn("LLM is being used on CPU, which may be slow")
-            self.device = torch.device('cpu')
-            self.autocast_context = nullcontext()
-        else:
-            self.device = self.llm.device
-            self.autocast_context = torch.cuda.amp.autocast(dtype=dtype)
+        self.device = self.llm.device
+        self.autocast_context = torch.cuda.amp.autocast(dtype=dtype)
 
     def _encode_inputs(
         self,
