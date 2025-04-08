@@ -187,11 +187,11 @@ def generate_pyg_dataset(args, forms_to_use: List[QuestionForm], output_dir: Pat
                     clean = [reverse_map_node["cleanliness"][i] for i in pyg_data.x[:, 3].tolist()]
                     music = [reverse_map_node["music"][i] for i in pyg_data.x[:, 4].tolist()]
                     size = [reverse_map_node["size"][i] for i in pyg_data.x[:, 5].tolist()]
-                    data_obj.context = "node_id, node_attr\n" # Placeholder for context if needed
+                    data_obj.context = "node_id, node_name, node_attr\n" # Placeholder for context if needed
 
                     node_sent = [
-                        f"{graph_spec.nodes[idx].name}, disabled_access: {a}; has_rail: {r}; architecture: {ar}; cleanliness: {c}; music: {m}; size: {s}"
-                        for idx, a, r, ar, c, m, s in zip(pyg_data.node_ids, access, rail, arch, clean, music, size)
+                        f"{i1}, {graph_spec.nodes[idx].name}, disabled_access: {a}; has_rail: {r}; architecture: {ar}; cleanliness: {c}; music: {m}; size: {s}"
+                        for idx, a, r, ar, c, m, s, i1 in zip(pyg_data.node_ids, access, rail, arch, clean, music, size, range(0, len(pyg_data.node_ids)))
                     ]
                     
                     data_obj.context += "\n".join(node_sent)        
@@ -204,7 +204,7 @@ def generate_pyg_dataset(args, forms_to_use: List[QuestionForm], output_dir: Pat
                     built = [reverse_map_edge["built"][int(i)] for i in pyg_data.edge_attr[:, 3].tolist()]
 
                     edge_sent = [
-                        f"{graph_spec.nodes[pyg_data.node_ids[src]].name}, line color: {c}; line stroke: {s}; line built year: {b}; air conditioning: {a}, {graph_spec.nodes[pyg_data.node_ids[dst]].name}"
+                        f"{src}, line color: {c}; line stroke: {s}; line built year: {b}; air conditioning: {a}, {dst}"
                         for src, c, s, b, a, dst in zip(pyg_data.edge_index[0], color, stroke, built, aircon, pyg_data.edge_index[1])
                     ]
                     

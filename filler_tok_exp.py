@@ -294,7 +294,11 @@ def main(argv):
         )
     else:
         logging.error("Invalid modifier type: %s", FLAGS.modifier)
-        raise ValueError(f"Invalid modifier type: {FLAGS.modifier}")
+        modifier = None
+    
+    if FLAGS.modify_fraction == 0:
+        modifier = None
+    logging.info("Using modifier: %s", modifier)
 
     test_accuracy = evaluate(model.model, test_loader, evaluator, modifier=modifier)
     logging.info("Test accuracy with modifier: %.4f", test_accuracy)
