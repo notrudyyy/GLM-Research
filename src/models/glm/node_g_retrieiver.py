@@ -78,11 +78,11 @@ class NodeGRetriever(BaseGLM):
 
         gnn = GAT(
             num_layers=2,
-            input_dim=8,
+            input_dim=768,
             hidden_dim=512,
             output_dim=512,
             num_heads=4,
-            edge_dim=4,
+            edge_dim=768,
         )
         
         super().__init__(llm, gnn, use_lora, projector_out_channels, n_gnn_toks)

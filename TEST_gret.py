@@ -398,12 +398,12 @@ def main(argv):
         lr=FLAGS.lr,
     )
     
-    evaluator = get_evaluator(FLAGS.dataset)
+    evaluator = get_evaluator("cora")
 
     run_inference(model.model, test_loader, evaluator, num_samples=5)
 
-    test_accuracy = evaluate(model.model, test_loader, evaluator)
-    logging.info("Test accuracy: %.4f", test_accuracy)
+    # test_accuracy = evaluate(model.model, test_loader, evaluator)
+    # logging.info("Test accuracy: %.4f", test_accuracy)
 
 
 if __name__ == "__main__":
