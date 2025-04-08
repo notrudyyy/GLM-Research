@@ -14,6 +14,8 @@ __pycache__/
 /cora/Cora.zip
 /cora/cora_data
 
+/wandb/
+
 /datasets/
 
 /models/

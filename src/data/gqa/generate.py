@@ -160,7 +160,31 @@ def generate_pyg_dataset(args, forms_to_use: List[QuestionForm], output_dir: Pat
                     data_obj.label = str(answer)
                     data_obj.question_type = q_spec.type_string
                     # data_obj.question_func = q_spec.functional # Store functional dict
-                    data_obj.context = "" # Placeholder for context if needed
+                    feature_mappers['node']['disabled_access'] = {'yes': 0, 'no': 1}
+                    feature_mappers['node']['has_rail'] = {'yes': 0, 'no': 1}
+                    reverse_map_node = {}
+                    reverse_map_edge = {}
+                    for cls in feature_mappers['node']:
+                        reverse_map_node[cls] = {}
+                        for it in feature_mappers['node'][cls].items():
+                            reverse_map_node[cls][it[1]] = it[0]
+                        idx = len(reverse_map_node[cls])
+                        reverse_map_node[cls][idx] = "not available"
+                    access = [reverse_map_node["disabled_access"][i] for i in pyg_data.x[:, 0].tolist()]
+                    rail = [reverse_map_node["has_rail"][i] for i in pyg_data.x[:, 1].tolist()]
+                    arch = [reverse_map_node["architecture"][i] for i in pyg_data.x[:, 2].tolist()]
+                    clean = [reverse_map_node["cleanliness"][i] for i in pyg_data.x[:, 3].tolist()]
+                    music = [reverse_map_node["music"][i] for i in pyg_data.x[:, 4].tolist()]
+                    size = [reverse_map_node["size"][i] for i in pyg_data.x[:, 5].tolist()]
+                    data_obj.context = "node_id, node_attr\n" # Placeholder for context if needed
+
+                    node_sent = [
+                        f"{idx}, disabled_access: {a}; has_rail: {r}; architecture: {ar}; cleanliness: {c}; music: {m} size: {s}"
+                        for idx, a, r, ar, c, m, s in zip(pyg_data.node_ids, access, rail, arch, clean, music, size)
+                    ]
+                    
+                    data_obj.context += "\n".join(node_sent)        
+
                     dataset.append(data_obj)
 
                     form_success_count[form.type_string] += 1

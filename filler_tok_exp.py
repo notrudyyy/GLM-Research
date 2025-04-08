@@ -3,6 +3,7 @@ import os
 from typing import Optional
 import torch
 import lightning as pl
+import wandb
 from torch_geometric.loader import DataLoader
 from tqdm import tqdm
 from absl import app, flags, logging
@@ -56,61 +57,44 @@ flags.DEFINE_string(
 flags.DEFINE_string(
     "logging_level", "INFO", "Logging level: DEBUG, INFO, WARNING, ERROR, or CRITICAL."
 )
+flags.DEFINE_string("save_dir", "models", "Directory to save the model checkpoints.")
+flags.DEFINE_integer("trial", 0, "Trial number for logging and saving purposes.")
+
 flags.DEFINE_string(
-    "save_dir",
-    "models",
-    "Directory to save the model checkpoints.",
+    "modifier",
+    "graph",
+    "Modifier to use for the model. Options: 'graph', 'context'.",
 )
-flags.DEFINE_integer(
-    "trial",
-    0,
-    "Trial number for logging and saving purposes.",
+
+# wandb-related flags
+flags.DEFINE_bool("use_wandb", True, "Enable Weights & Biases logging.")
+flags.DEFINE_string("wandb_project", "glm-proj", "wandb project name.")
+flags.DEFINE_string("wandb_entity", None, "wandb team or user name.")
+flags.DEFINE_enum(
+    "wandb_mode", "online", ["online", "offline", "disabled"], "wandb mode."
 )
 
 
 def load_dataset(root: str) -> CoraDataset:
-    """Loads and verifies the dataset.
-
-    Args:
-        root (str): Root directory for the dataset.
-
-    Returns:
-        CoraDataset: The loaded dataset.
-
-    Raises:
-        AssertionError: If processing fails.
-    """
     try:
         dataset = get_dataset(FLAGS.dataset)(root=root)
     except AssertionError as error:
         logging.error("Error during processing: %s", error)
-
     logging.info("Dataset processing successful.")
     return dataset
 
 
 def split_dataset(dataset, seed: int):
-    """Splits the dataset into train, validation, and test subsets.
-
-    Args:
-        dataset: The complete dataset.
-        seed: The random seed.
-
-    Returns:
-        tuple: train_dataset, val_dataset, test_dataset.
-    """
     split = dataset.split(seed=seed)
     train_dataset = [dataset[i] for i in split["train"]]
     val_dataset = [dataset[i] for i in split["val"]]
     test_dataset = [dataset[i] for i in split["test"]]
-
     logging.info(
         "Dataset split into train: %d, validation: %d, test: %d samples.",
         len(train_dataset),
         len(val_dataset),
         len(test_dataset),
     )
-
     return train_dataset, val_dataset, test_dataset
 
 
@@ -127,25 +111,12 @@ def get_random_filler_word(trial):
         8: "kiwi",
         9: "lemon",
     }
-
     return words.get(trial, "default_filler")
 
 
 def create_dataloaders(
     train_dataset, val_dataset, test_dataset, batch_size: int, num_workers: int
 ):
-    """Creates DataLoader objects for training, validation, and testing.
-
-    Args:
-        train_dataset: Training dataset.
-        val_dataset: Validation dataset.
-        test_dataset: Test dataset.
-        batch_size (int): Batch size for training.
-        num_workers (int): Number of workers for the DataLoader.
-
-    Returns:
-        tuple: train_loader, val_loader, test_loader.
-    """
     train_loader = DataLoader(
         train_dataset,
         batch_size=batch_size,
@@ -160,18 +131,6 @@ def create_dataloaders(
 
 
 def initialize_model(lr: float) -> pl.LightningModule:
-    """Initializes the model and Lightning module.
-
-    Args:
-        lr (float): Learning rate for training.
-
-    Returns:
-        pl.LightningModule: The initialized Lightning module.
-
-    Raises:
-        ValueError: If the LLM model name is not found in the parameters dictionary.
-    """
-    # Load the LLM parameters mapping from file
     llm_params = load_llm_params(FLAGS.llm_params_file)
     if FLAGS.llm_model_name not in llm_params:
         logging.error(
@@ -186,11 +145,7 @@ def initialize_model(lr: float) -> pl.LightningModule:
         "Using LLM model '%s' with %s parameters.", FLAGS.llm_model_name, llm_num_params
     )
 
-    # Initialize LLM with specified parameters from flags
-    llm = LLM(
-        model_name=FLAGS.llm_model_name,
-        num_params=llm_num_params,
-    )
+    llm = LLM(model_name=FLAGS.llm_model_name, num_params=llm_num_params)
     remove_hook_from_module(llm, recurse=True)
 
     glm = get_glm(method=FLAGS.method)(
@@ -200,7 +155,6 @@ def initialize_model(lr: float) -> pl.LightningModule:
         pretrain_path=f"{FLAGS.save_dir}/{FLAGS.method}/pretrain_{FLAGS.dataset}_seed_{FLAGS.seed}",
     )
 
-    # Freeze LLM parameters.
     for param in glm.llm.parameters():
         param.requires_grad = False
     for param in glm.gnn.parameters():
@@ -209,82 +163,11 @@ def initialize_model(lr: float) -> pl.LightningModule:
     model = get_glm_lightning_module(method=FLAGS.method)(model=glm, lr=lr)
     logging.info("Model initialized successfully.")
 
-    # check if the model subclasses lightning module correctly
     assert isinstance(
         model, pl.LightningModule
     ), f"Model does not subclass LightningModule: {type(model).__name__}"
-
-    # print("Model's state_dict:")
-    # for param_tensor in model.state_dict():
-    #     print(param_tensor, "\t", model.state_dict()[param_tensor].size(), "\t", type(model.state_dict()[param_tensor]).__name__)
-    # raise NotImplementedError
-
     logging.info("Model initialized and LLM parameters frozen.")
     return model
-
-
-def train_with_lightning(model, train_loader, val_loader, epochs: int):
-    """Trains the model using PyTorch Lightning.
-
-    Args:
-        model: The Lightning module.
-        train_loader: DataLoader for training data.
-        val_loader: DataLoader for validation data.
-        epochs (int): Number of epochs to train.
-    """
-    strategy = None
-    if FLAGS.strategy.lower() == "ddp":
-        strategy = DDPStrategy()
-    # Additional strategies (e.g., FSDP) can be added here based on FLAGS.strategy.
-
-    checkpoint_callback = TimeModelCheckpoint(
-        dirpath=f"{FLAGS.save_dir}/{FLAGS.method}/",
-        filename=f"projector_{FLAGS.dataset}_seed_{FLAGS.seed}",
-        monitor="val_loss",
-        enable_version_counter=True,
-    )
-
-    trainer = pl.Trainer(
-        max_epochs=epochs,
-        log_every_n_steps=200,
-        accelerator=FLAGS.accelerator,
-        devices="auto",
-        strategy=strategy,
-        callbacks=[checkpoint_callback],
-    )
-    trainer.fit(model=model, train_dataloaders=train_loader, val_dataloaders=val_loader)
-    logging.info("Training with Lightning completed.")
-
-    # load the best model
-    model = get_glm_lightning_module(method=FLAGS.method)
-
-
-def train_manually(model, glm, train_loader, lr: float, manual_epochs: int):
-    """Trains the model manually without Lightning.
-
-    Args:
-        model: The Lightning module (used for inference if needed).
-        glm: The underlying GLMLite model.
-        train_loader: DataLoader for training data.
-        lr (float): Learning rate for the optimizer.
-        manual_epochs (int): Number of manual training epochs.
-    """
-    optimizer = torch.optim.AdamW(
-        [param for param in glm.parameters() if param.requires_grad], lr=lr
-    )
-    device = next(
-        glm.parameters()
-    ).device  # Assuming model parameters are on the same device
-
-    for epoch in range(manual_epochs):
-        logging.info("Starting epoch %d/%d", epoch + 1, manual_epochs)
-        for batch in tqdm(train_loader):
-            optimizer.zero_grad()
-            batch = batch.to(device)
-            loss = glm(batch)
-            loss.backward()
-            optimizer.step()
-    logging.info("Manual training completed.")
 
 
 def evaluate(
@@ -297,6 +180,7 @@ def evaluate(
     preds = []
     gts = []
     max_tok_len = evaluator.max_class_toklen(model.llm.tokenizer)
+
     with torch.no_grad():
         for data in tqdm(loader):
             data = data.to(model.llm.device)
@@ -309,37 +193,53 @@ def evaluate(
 
     accuracy = evaluator(preds, gts)
 
-    # dump preds and gt in a temp csv
+    # Log to wandb
+    if wandb.run is not None:
+        wandb.log(
+            {
+                "accuracy": accuracy,
+            }
+        )
+
+    # Save to CSV
+    os.makedirs("logs", exist_ok=True)
     with open("logs/default_output.csv", "w") as f:
         writer = csv.writer(f)
         writer.writerow(["Ground Truth", "Prediction"])
         for gt, pred in zip(evaluator.gts, evaluator.preds):
             writer.writerow([gt, pred])
 
+    if wandb.run is not None:
+        wandb.save("logs/default_output.csv")
+
     return accuracy
 
 
 def main(argv):
-    """Main function to run the training process."""
-    del argv  # Unused.
+    del argv
 
-    # Set logging level from flag
     numeric_level = getattr(logging, FLAGS.logging_level.upper(), None)
     if not isinstance(numeric_level, int):
         raise ValueError("Invalid log level: %s" % FLAGS.logging_level)
     logging.set_verbosity(numeric_level)
 
-    # Set matmul precision for torch
+    if FLAGS.use_wandb and FLAGS.wandb_mode != "disabled":
+        wandb.init(
+            project=FLAGS.wandb_project,
+            entity=FLAGS.wandb_entity,
+            config=FLAGS.flag_values_dict(),
+            mode=FLAGS.wandb_mode,
+            name=f"{FLAGS.method}_{FLAGS.dataset}_seed{FLAGS.seed}_trial{FLAGS.trial}_{FLAGS.modifier}",
+        )
+
     torch.set_float32_matmul_precision("high")
 
-    # Load dataset
     try:
         dataset = load_dataset(FLAGS.root)
     except Exception as e:
         logging.error("Failed to load dataset: %s", e)
         return
 
-    # Log dataset info
     logging.info("Dataset details: %s", dataset)
     try:
         logging.info(
@@ -349,6 +249,7 @@ def main(argv):
         )
     except Exception as e:
         pass
+
     try:
         first_sample = dataset[0]
         logging.info(
@@ -361,18 +262,13 @@ def main(argv):
     except Exception as e:
         logging.error("Error accessing data list items: %s", e)
 
-    # Split dataset into train, validation, and test subsets
     train_dataset, val_dataset, test_dataset = split_dataset(dataset, FLAGS.seed)
-
-    # Create data loaders
     _, _, test_loader = create_dataloaders(
         train_dataset, val_dataset, test_dataset, FLAGS.batch_size, FLAGS.num_workers
     )
 
-    # Initialize model and Lightning module
     model = initialize_model(FLAGS.lr)
 
-    # Evaluate the model
     model = get_glm_lightning_module(FLAGS.method).load_from_checkpoint(
         f"{FLAGS.save_dir}/{FLAGS.method}/projector_{FLAGS.dataset}_seed_{FLAGS.seed}.ckpt",
         model=model.model,
@@ -381,21 +277,23 @@ def main(argv):
 
     evaluator = get_evaluator(FLAGS.dataset)
 
-    logging.info(
-        "Fillering Graph Embeddings with: %s", get_random_filler_word(FLAGS.trial)
-    )
-    modifier = GraphEmbModifier(
-        llm=model.model.llm, filler=get_random_filler_word(FLAGS.trial)
-    )
-    # modifier = None
-
+    if FLAGS.modifier == "context":
+        modifier = ContextModifier(
+            filler=get_random_filler_word(FLAGS.trial)
+        )
+    elif FLAGS.modifier == "graph":
+        modifier = GraphEmbModifier(
+            llm=model.model.llm, filler=get_random_filler_word(FLAGS.trial)
+        )
+    else:
+        logging.error("Invalid modifier type: %s", FLAGS.modifier)
+        raise ValueError(f"Invalid modifier type: {FLAGS.modifier}")
+    
     test_accuracy = evaluate(model.model, test_loader, evaluator, modifier=modifier)
-    logging.info("Test accuracy with graph embedding modifier: %.4f", test_accuracy)
+    logging.info("Test accuracy with modifier: %.4f", test_accuracy)
 
-    logging.info("Fillering Context with: %s", get_random_filler_word(FLAGS.trial))
-    modifier = ContextModifier(replacement=get_random_filler_word(FLAGS.trial))
-    test_accuracy = evaluate(model.model, test_loader, evaluator, modifier=modifier)
-    logging.info("Test accuracy with context modifier: %.4f", test_accuracy)
+    if FLAGS.use_wandb and wandb.run is not None:
+        wandb.finish()
 
 
 if __name__ == "__main__":

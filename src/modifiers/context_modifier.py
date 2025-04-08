@@ -2,8 +2,8 @@ from transformers import AutoTokenizer
 from .base_modifier import Modifier
 
 class ContextModifier(Modifier):
-    def __init__(self, replacement: str, to_modify="context"):
-        self.replacement = replacement
+    def __init__(self, filler: str, to_modify="context"):
+        self.replacement = filler
         self.to_modify = to_modify
 
     def __call__(self, question_inputs, context_inputs, graph_embs, tokenizer: AutoTokenizer):
