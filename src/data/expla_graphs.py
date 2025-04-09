@@ -42,7 +42,7 @@ class ExplaGraphsDataset(BaseDataset):
         for index, row in text_df.iterrows():
             # Load the pre-saved graph for the current example
             graph_path = os.path.join(raw_path, "graphs", f"{index}.pt")
-            graph = torch.load(graph_path)
+            graph = torch.load(graph_path, weights_only=False)
             
             # Compose the LLM question using the provided prompt and arguments
             question = f"Argument 1: {row['arg1']}\nArgument 2: {row['arg2']}\n{self.prompt}"

@@ -19,7 +19,7 @@ class PubMedDataset(BaseDataset):
 
         # load processed data list and graph data
         self.load(self.processed_paths[1])
-        self.graph_data = torch.load(self.processed_paths[0])
+        self.graph_data = torch.load(self.processed_paths[0], weights_only=False)
 
     @property
     def processed_file_names(self) -> list:

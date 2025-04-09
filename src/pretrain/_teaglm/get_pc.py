@@ -24,7 +24,7 @@ def get_pc(
 
     cache_path = os.path.join(datasets_root, f"teaglm_pca/pca_{n_components}_{llm_str}.pt")
     if not force_reprocess and os.path.exists(cache_path):
-        return llm_str, torch.load(cache_path)
+        return llm_str, torch.load(cache_path, weights_only=False)
     
     # create path
     os.makedirs(os.path.dirname(cache_path), exist_ok=True)

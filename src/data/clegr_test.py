@@ -19,7 +19,7 @@ def main(_):
 
     path = "/home/akshit.sinha/multimodal_explainability/datasets/clegr-facts/processed/data_list_embed.pt"
 
-    data = torch.load(path, map_location="cpu")
+    data = torch.load(path, map_location="cpu", weights_only=False)
 
     print(data[1]['x_embed'].shape)
 

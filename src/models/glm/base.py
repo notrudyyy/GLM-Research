@@ -108,7 +108,7 @@ class BaseGLM(torch.nn.Module):
         r"""
         Loads the projector from a file.
         """
-        self.projector.load_state_dict(torch.load(path))
+        self.projector.load_state_dict(torch.load(path, weights_only=False))
         logging.info("Loaded projector from %s.", path)
         
 
