@@ -14,6 +14,9 @@ __pycache__/
 /cora/Cora.zip
 /cora/cora_data
 
+/explanation_plots
+/explanations
+
 /wandb/
 
 /datasets/

@@ -348,15 +348,32 @@ def main(argv):
                 "attention": combined_attention
             }
             
-            # --- Save the per-example JSON to the structured path ---
-            json_file_path = os.path.join(base_save_dir, f"example_{match_index}.json")
-            # with open(json_file_path, "w") as f: # Uncomment to save locally
+            # # --- Save the per-example JSON to the structured path ---
+            # json_file_path = os.path.join(base_save_dir, f"example_{match_index}.json")
+            # with open(json_file_path, "w") as f: 
             #     json.dump(output_data, f, indent=2)
-            logging.info("Saved JSON output to %s", json_file_path)
+            # logging.info("Saved JSON output to %s", json_file_path)
             
+            # # Register file with wandb (if active).
+            # if FLAGS.use_wandb and FLAGS.wandb_mode != "disabled" and wandb is not None and wandb.run is not None:
+            #     wandb.save(json_file_path)
+            # Save the per-example JSON to the structured path.
+            json_file_path = os.path.join(base_save_dir, f"example_{match_index}.json")
+            with open(json_file_path, "w") as f: 
+                json.dump(output_data, f, indent=2)
+            logging.info("Saved JSON output to %s", json_file_path)
+
             # Register file with wandb (if active).
             if FLAGS.use_wandb and FLAGS.wandb_mode != "disabled" and wandb is not None and wandb.run is not None:
                 wandb.save(json_file_path)
+                # Optionally, wait or ensure upload is complete here.
+                # Remove the JSON file from disk.
+                # try:
+                #     os.remove(json_file_path)
+                #     logging.info("Removed JSON file %s after uploading to wandb.", json_file_path)
+                # except Exception as e:
+                #     logging.error("Failed to remove JSON file %s: %s", json_file_path, e)
+
 
 if __name__ == "__main__":
     app.run(main)
