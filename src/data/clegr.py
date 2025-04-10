@@ -61,7 +61,7 @@ class CLEGRFactsDataset(BaseDataset):
         self.model = self.model.to(self.device)
         
         
-        setattr(args, "group", "NodePropertyAlignment")
+        setattr(args, "group", "FactBased")
         forms_to_use = filter_question_forms(args)
         dataset, feature_mappers = generate_pyg_dataset(
             args=args,
@@ -97,7 +97,7 @@ class CLEGRFactsDataset(BaseDataset):
         
         data_list = []
         
-        question_suffix = " Answer in one word.\n\nAnswer: "
+        question_suffix = " Only output the answer.\n\nAnswer: "
             
         for data in tqdm(dataset):
             new_data = data.clone()            
@@ -254,7 +254,7 @@ class CLEGRReasoningDataset(BaseDataset):
         self.model = self.model.to(self.device)
         
         
-        setattr(args, "group", "GraphAwareness")
+        setattr(args, "group", "ReasoningBased")
         forms_to_use = filter_question_forms(args)
         dataset, feature_mappers = generate_pyg_dataset(
             args=args,

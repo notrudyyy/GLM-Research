@@ -16,9 +16,9 @@ def get_args():
                         help="Directory to save the generated PyG dataset and mappers")
 
     # --- Generation Size ---
-    parser.add_argument('--count', type=int, default=10000,
+    parser.add_argument('--count', type=int, default=20000,
                         help="Target number of (Graph, Question, Answer) tuples to generate")
-    parser.add_argument('--questions-per-graph', type=int, default=5,
+    parser.add_argument('--questions-per-graph', type=int, default=40,
                         help="Number of (Q,A) pairs to attempt generating per graph")
     parser.add_argument('--just-one', action='store_true',
                         help="Generate only one GQA tuple (useful for debugging)")

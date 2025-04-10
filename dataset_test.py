@@ -1,7 +1,7 @@
 import torch
 from absl import app
 from src.models.llm.llm_wrapper import LLM
-from src.data.clegr import CLEGRFactsDataset
+from src.data.clegr import CLEGRFactsDataset, CLEGRReasoningDataset
 from src.data.collators import CLEGRNodeDataLoaderCollator
 # from torch_geometric.loader import DataLoader
 from torch.utils.data import DataLoader
@@ -11,10 +11,16 @@ def main(_):
     #     model_name="microsoft/Phi-3.5-mini-instruct",
     #     num_params=2,
     # )
+    dataset = CLEGRReasoningDataset(root="datasets", force_reload=True)
+    print("Dataset loaded successfully.")
+    print(f"Number of samples: {len(dataset)}")
+    print(f"First sample: {dataset[0]}")
+    
     dataset = CLEGRFactsDataset(root="datasets", force_reload=True)
     print("Dataset loaded successfully.")
     print(f"Number of samples: {len(dataset)}")
     print(f"First sample: {dataset[0]}")
+    
 
     # dataset.edge_text_embed(dataset[0].edge_attr)
 
