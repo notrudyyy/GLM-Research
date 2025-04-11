@@ -111,6 +111,7 @@ class QuestionForm:
         arguments_valid: Callable[..., bool] = (lambda *args: True),
         answer_valid: Callable[..., bool] = (lambda *args: True),
         group: Optional[str] = None,
+        subgroup: Optional[str] = None,
         type_id: Optional[int] = None,
     ):
         self.placeholders = placeholders
@@ -121,7 +122,8 @@ class QuestionForm:
         self.arguments_valid = arguments_valid
         self.answer_valid = answer_valid
         self.group = group
-
+        self.subgroup = subgroup if subgroup else "Fact"
+        
     def __repr__(self):
         return f"QuestionForm({self.type_string}: '{self.english_explain()}')"
 
@@ -161,7 +163,7 @@ class QuestionForm:
             # 4. Execute the functional program to get the answer
             answer = functional_program(graph)
 
-            self.answer_type = type(answer)      
+            self.answer_type = type(answer)
 
             # 5. Validate the answer
             if not self.answer_valid(graph, answer, *selected_args):
@@ -181,29 +183,6 @@ class QuestionForm:
                     english_args.append(str(arg))
             english = self.english.format(*english_args)
 
-            print(english)
-
-            if self.answer_type is str:
-                english += " Output a single word answer."
-            elif self.answer_type is int:
-                english += " Output a single integer."
-            elif self.answer_type is float:
-                english += " Output a single real number."
-            elif self.answer_type is list:
-                english += " Output a comma seperated list of "
-                if len(answer) > 0 and type(answer[0]) is int:
-                    english += "integers."
-                elif len(answer) > 0 and type(answer[0]) is float:
-                    english += "floats."
-                elif len(answer) > 0 and type(answer[0]) is bool:
-                    english += "True/False."
-                else:
-                    english += "words."
-            elif self.answer_type is bool:
-                engish += " Output True/False."
-            else:
-                print("Answer is of none of the mentioned classes")
-
             # 7. Get the serializable functional representation
             functional_dict = functional_program.to_dict()
 
@@ -214,6 +193,7 @@ class QuestionForm:
                 type_id=self.type_id,
                 type_string=self.type_string,
                 group=self.group,
+                subgroup=self.subgroup,
             )
 
             return q_spec, answer
@@ -243,135 +223,145 @@ class QuestionForm:
 
 question_forms: List[QuestionForm] = []
 
-# --- Fact‑Based Questions (Information Retrieval) ---
+# Line-level aggregation/filtering
+get_line_nodes = lambda l: Unique(Nodes(Filter(AllEdges(), "line_id", Pick(l, "id"))))
+
+# --- Suffixes ---
+ONE_WORD_SUFFIX = "\n\nAnswer directly: "
+LIST_SUFFIX = "\n\nOutput a comma-separated list: "
+BOOL_SUFFIX = "\n\nAnswer with yes or no:\n\nAnswer: "
+COUNT_SUFFIX = "\n\nAnswer with a number:\n\nAnswer: "
+CYCLE_SUFFIX = "\n\nAnswer with 'yes' if it is in a cycle, otherwise 'no':\n\nAnswer: "
+
+# --- Updated QuestionForm Entries ---
 question_forms.extend(
     [
-        # Station properties
+        # Fact-based: Station properties
         QuestionForm(
             [Station],
-            "How clean is {}?",
+            "How clean is {}?" + ONE_WORD_SUFFIX,
             lambda s: Pick(s, "cleanliness"),
             "StationPropertyCleanliness",
             group=GROUP_FACT_BASED,
         ),
         QuestionForm(
             [Station],
-            "What is the cleanliness level of {} station?",
+            "What is the cleanliness level of {} station?" + ONE_WORD_SUFFIX,
             lambda s: Pick(s, "cleanliness"),
             "StationPropertyCleanliness2",
             group=GROUP_FACT_BASED,
         ),
         QuestionForm(
             [Station],
-            "How big is {}?",
+            "How big is {}?" + ONE_WORD_SUFFIX,
             lambda s: Pick(s, "size"),
             "StationPropertySize",
             group=GROUP_FACT_BASED,
         ),
         QuestionForm(
             [Station],
-            "What size is {}?",
+            "What size is {}?" + ONE_WORD_SUFFIX,
             lambda s: Pick(s, "size"),
             "StationPropertySize2",
             group=GROUP_FACT_BASED,
         ),
         QuestionForm(
             [Station],
-            "What music plays at {}?",
+            "What music plays at {}?" + ONE_WORD_SUFFIX,
             lambda s: Pick(s, "music"),
             "StationPropertyMusic",
             group=GROUP_FACT_BASED,
         ),
         QuestionForm(
             [Station],
-            "At {} what sort of music plays?",
+            "Which type of music is played at {}?" + ONE_WORD_SUFFIX,
             lambda s: Pick(s, "music"),
             "StationPropertyMusic2",
             group=GROUP_FACT_BASED,
         ),
         QuestionForm(
             [Station],
-            "What architectural style is {}?",
+            "What architectural style is {}?" + ONE_WORD_SUFFIX,
             lambda s: Pick(s, "architecture"),
             "StationPropertyArchitecture",
             group=GROUP_FACT_BASED,
         ),
         QuestionForm(
             [Station],
-            "Describe {} station's architectural style.",
+            "Describe {} station's architectural style." + ONE_WORD_SUFFIX,
             lambda s: Pick(s, "architecture"),
             "StationPropertyArchitecture2",
             group=GROUP_FACT_BASED,
         ),
         QuestionForm(
             [Station],
-            "Does {} have disabled access?",
+            "Does {} have disabled access?" + BOOL_SUFFIX,
             lambda s: Pick(s, "disabled_access"),
             "StationPropertyDisabledAccess",
             group=GROUP_FACT_BASED,
         ),
         QuestionForm(
             [Station],
-            "Is there disabled access at {}?",
+            "Is there disabled access at {}?" + BOOL_SUFFIX,
             lambda s: Pick(s, "disabled_access"),
             "StationPropertyDisabledAccess2",
             group=GROUP_FACT_BASED,
         ),
         QuestionForm(
             [Station],
-            "Does {} have rail connections?",
+            "Does {} have rail connections?" + BOOL_SUFFIX,
             lambda s: Pick(s, "has_rail"),
             "StationPropertyHasRail",
             group=GROUP_FACT_BASED,
         ),
         QuestionForm(
             [Station],
-            "Can you get rail connections at {}?",
+            "Can you get rail connections at {}?" + BOOL_SUFFIX,
             lambda s: Pick(s, "has_rail"),
             "StationPropertyHasRail2",
             group=GROUP_FACT_BASED,
         ),
-        # Station existence
+        # Fact-based: Station existence
         QuestionForm(
             [Station],
-            "Is there a station called {}?",
+            "Is there a station called {}?" + BOOL_SUFFIX,
             lambda a: Const(True),
             "StationExistence1",
             group=GROUP_FACT_BASED,
         ),
         QuestionForm(
             [FakeStationName],
-            "Is there a station called {}?",
+            "Is there a station called {}?" + BOOL_SUFFIX,
             lambda a: Const(False),
             "StationExistence2",
             group=GROUP_FACT_BASED,
         ),
-        # Line info from station
+        # Fact-based: Line info
         QuestionForm(
             [Station],
-            "Which lines is {} on?",
+            "Which lines is {} on?" + LIST_SUFFIX,
             lambda a: Unique(Pluck(Edges(a), "line_name")),
             "StationLine",
             group=GROUP_FACT_BASED,
         ),
         QuestionForm(
             [Station],
-            "How many lines is {} on?",
+            "How many lines is {} on?" + COUNT_SUFFIX,
             lambda a: Count(Unique(Pluck(Edges(a), "line_name"))),
             "StationLineCount",
             group=GROUP_FACT_BASED,
         ),
-        # Adjacency / neighbors
+        # Fact-based: Adjacency
         QuestionForm(
             [Station, Station],
-            "Are {} and {} adjacent?",
+            "Are {} and {} adjacent?" + BOOL_SUFFIX,
             lambda a, b: Adjacent(a, b),
             "StationAdjacent",
             group=GROUP_FACT_BASED,
         ),
         QuestionForm(
             [Station, Station],
-            "Which station is adjacent to {} and {}?",
+            "Which station is adjacent to both {} and {}?" + ONE_WORD_SUFFIX,
             lambda a, b: Pick(
                 UnpackUnitList(Sample(Intersection(Neighbors(a), Neighbors(b)), 1)),
                 "name",
@@ -381,7 +371,7 @@ question_forms.extend(
         ),
         QuestionForm(
             [Architecture, Station],
-            "Which {} station is adjacent to {}?",
+            "Which {} station is adjacent to {}?" + ONE_WORD_SUFFIX,
             lambda arch, station: Pick(
                 UnpackUnitList(
                     Sample(Filter(Neighbors(station), "architecture", arch), 1)
@@ -391,95 +381,95 @@ question_forms.extend(
             "StationArchitectureAdjacent",
             group=GROUP_FACT_BASED,
         ),
-    ]
-)
-
-# --- Reasoning‑Based Questions (Aggregation, Multi-Hop, Inference) ---
-
-# Line-level aggregation/filtering
-get_line_nodes = lambda l: Unique(Nodes(Filter(AllEdges(), "line_id", Pick(l, "id"))))
-
-question_forms.extend(
-    [
+        # Reasoning: Line-level aggregations
         QuestionForm(
             [Line],
-            "How many architectural styles does {} pass through?",
+            "How many architectural styles does {} pass through?" + COUNT_SUFFIX,
             lambda l: Count(Unique(Pluck(get_line_nodes(l), "architecture"))),
             "LineTotalArchitectureCount",
             group=GROUP_REASONING_BASED,
+            subgroup="Aggregation",
         ),
         QuestionForm(
             [Line],
-            "How many music styles does {} pass through?",
+            "How many music styles does {} pass through?" + COUNT_SUFFIX,
             lambda l: Count(Unique(Pluck(get_line_nodes(l), "music"))),
             "LineTotalMusicCount",
             group=GROUP_REASONING_BASED,
+            subgroup="Aggregation",
         ),
         QuestionForm(
             [Line],
-            "How many sizes of station does {} pass through?",
+            "How many sizes of station does {} pass through?" + COUNT_SUFFIX,
             lambda l: Count(Unique(Pluck(get_line_nodes(l), "size"))),
             "LineTotalSizeCount",
             group=GROUP_REASONING_BASED,
+            subgroup="Aggregation",
         ),
+        # Reasoning: Filtered line questions
         QuestionForm(
             [Music, Line],
-            "How many stations playing {} does {} pass through?",
+            "How many stations playing {} does {} pass through?" + COUNT_SUFFIX,
             lambda v, l: CountIfEqual(Pluck(get_line_nodes(l), "music"), v),
             "LineFilterMusicCount",
             group=GROUP_REASONING_BASED,
+            subgroup="Filter",
         ),
         QuestionForm(
             [Cleanliness, Line],
-            "How many {} stations does {} pass through?",
+            "How many {} stations does {} pass through?" + COUNT_SUFFIX,
             lambda v, l: CountIfEqual(Pluck(get_line_nodes(l), "cleanliness"), v),
             "LineFilterCleanlinessCount",
             group=GROUP_REASONING_BASED,
+            subgroup="Filter",
         ),
         QuestionForm(
             [Size, Line],
-            "How many {} stations does {} pass through?",
+            "How many {} stations does {} pass through?" + COUNT_SUFFIX,
             lambda v, l: CountIfEqual(Pluck(get_line_nodes(l), "size"), v),
             "LineFilterSizeCount",
             group=GROUP_REASONING_BASED,
+            subgroup="Filter",
         ),
         QuestionForm(
             [Line],
-            "How many stations with disabled access does {} pass through?",
+            "How many stations with disabled access does {} pass through?"
+            + COUNT_SUFFIX,
             lambda l: CountIfEqual(Pluck(get_line_nodes(l), "disabled_access"), True),
             "LineFilterDisabledAccessCount",
             group=GROUP_REASONING_BASED,
+            subgroup="Filter",
         ),
         QuestionForm(
             [Line],
-            "How many stations with rail connections does {} pass through?",
+            "How many stations with rail connections does {} pass through?"
+            + COUNT_SUFFIX,
             lambda l: CountIfEqual(Pluck(get_line_nodes(l), "has_rail"), True),
             "LineFilterHasRailCount",
             group=GROUP_REASONING_BASED,
+            subgroup="Filter",
         ),
         QuestionForm(
             [Line],
-            "Which stations does {} pass through?",
+            "Which stations does {} pass through?" + LIST_SUFFIX,
             lambda l: Pluck(get_line_nodes(l), "name"),
             "LineStations",
             group=GROUP_REASONING_BASED,
+            subgroup="Aggregation",
         ),
-    ]
-)
-
-# Graph traversal, path reasoning, topology
-question_forms.extend(
-    [
+        # Reasoning: Graph traversal
         QuestionForm(
             [Station, Station],
-            "How many stations are between {} and {}?",
+            "How many stations are between {} and {}?" + COUNT_SUFFIX,
             lambda n1, n2: Subtract(Count(ShortestPath(n1, n2, [])), 2),
             "StationShortestCount",
             group=GROUP_REASONING_BASED,
+            subgroup="PathReasoning",
         ),
         QuestionForm(
             [Station, Station, Cleanliness],
-            "How many stations are on the shortest path between {} and {} avoiding {} stations?",
+            "How many stations are on the shortest path between {} and {} avoiding {} stations?"
+            + COUNT_SUFFIX,
             lambda n1, n2, c: Subtract(
                 Count(
                     ShortestPathOnlyUsing(
@@ -490,47 +480,54 @@ question_forms.extend(
             ),
             "StationShortestAvoidingCount",
             group=GROUP_REASONING_BASED,
+            subgroup="PathReasoning",
         ),
         QuestionForm(
             [Station],
-            "How many other stations are two stops or closer to {}?",
+            "How many other stations are two stops or closer to {}?" + COUNT_SUFFIX,
             lambda a: Count(WithinHops(a, 2)),
             "StationTwoHops",
             group=GROUP_REASONING_BASED,
+            subgroup="Topology",
         ),
         QuestionForm(
             [Station, Station],
-            "How many distinct routes are there between {} and {}?",
+            "How many distinct routes are there between {} and {}?" + COUNT_SUFFIX,
             lambda n1, n2: Count(Paths(n1, n2)),
             "DistinctRoutes",
             group=GROUP_REASONING_BASED,
+            subgroup="Topology",
         ),
         QuestionForm(
             [Station],
-            "Is {} part of a cycle?",
+            "Is {} part of a cycle?" + CYCLE_SUFFIX,
             lambda n1: HasCycle(n1),
             "HasCycle",
             group=GROUP_REASONING_BASED,
+            subgroup="Topology",
         ),
         QuestionForm(
             [Station, Station],
-            "Are {} and {} connected by the same station?",
+            "Are {} and {} connected by the same station?" + BOOL_SUFFIX,
             lambda a, b: Equal(Count(ShortestPath(a, b, [])), 3),
             "StationOneApart",
             group=GROUP_REASONING_BASED,
+            subgroup="Topology",
         ),
         QuestionForm(
             [Station, Station],
-            "Are {} and {} on the same line?",
+            "Are {} and {} on the same line?" + BOOL_SUFFIX,
             lambda a, b: HasIntersection(
                 Unique(Pluck(Edges(a), "line_name")),
                 Unique(Pluck(Edges(b), "line_name")),
             ),
             "StationSameLine",
             group=GROUP_REASONING_BASED,
+            subgroup="Topology",
         ),
     ]
 )
+
 
 # 16 reasoning questions
 # 19 fact based questions

@@ -23,16 +23,16 @@ LineProperties = {
     "has_aircon": [True, False],
     "color": ['blue', 'orange', 'green', 'red', 'purple', 'brown', 'pink', 'olive', 'cyan'],
     "stroke": ["solid" , "dashed", "dashdot", "dotted"],
-    "built": ["50s", "60s", "70s", "80s", "90s", "00s", "recent"],
+    "built": ["1990", "2000", "2010", "2020", "2025", "1980"],
 }
 
 StationProperties = {
     "disabled_access": [True, False],
     "has_rail": [True, False],
-    "music": ["classical", "rock n roll", "rnb", "electronic", "country", "none", "swing", "pop"],
+    "music": ["classical", "rock", "electronic", "country", "none", "swing", "pop"],
     "architecture": ["victorian", "modernist", "concrete", "glass", "art-deco", "new"],
-    "size": ["tiny", "small", "medium-sized", "large", "massive"],
-    "cleanliness": ["clean", 'dirty', 'shabby', 'derilict', 'rat-infested'],
+    "size": ["tiny", "small", "medium-sized", "large"],
+    "cleanliness": ["clean", 'dirty'],
 }
 
 OtherProperties = {

@@ -1,3 +1,4 @@
+import json
 from typing import Dict, List, Any, Optional
 import uuid
 import networkx as nx
@@ -92,6 +93,7 @@ class QuestionSpec:
     type_id: int
     type_string: str
     group: Optional[str]
+    subgroup: Optional[str]
 
     def __repr__(self):
         return self.english
@@ -159,114 +161,143 @@ class GraphSpec:
 
     def to_pyg_data(self, feature_mappers: Dict[str, Dict[str, Dict[str, int]]]) -> Data:
         """
-        Converts the GraphSpec to a torch_geometric.data.Data object.
-
-        Args:
-            feature_mappers: Precomputed mappings for categorical features.
-                             Structure: {'node': {'prop': {val: idx, ...}},
-                                         'edge': {'prop': {val: idx, ...}},
-                                         'line': {'prop': {val: idx, ...}}}
-
-        Returns:
-            A PyG Data object.
+        Converts the GraphSpec to a torch_geometric.data.Data object, builds:
+        - a JSON‐serialised `context` of the graph
+        - `node_texts`: list of NL sentences describing each node
+        - `edge_texts`: list of NL sentences describing each edge
         """
         if not self.nodes:
-            return Data() # Return empty data if graph has no nodes
+            data = Data()
+            data.context = ""
+            data.node_texts = []
+            data.edge_texts = []
+            return data
 
         node_list = list(self.nodes.values())
         node_id_to_idx = {node.id: i for i, node in enumerate(node_list)}
-        num_nodes = len(node_list)
 
         # --- Node Features (x) ---
         node_features = []
-        # Define the order of features consistently
-        node_feature_order = [
-            'disabled_access', 'has_rail', # Numerical/Boolean first
-            'architecture', 'cleanliness', 'music', 'size' # Categorical
-        ]
         for node in node_list:
-            features = []
-            # Numerical / Boolean
-            # features.append(node.x)
-            # features.append(node.y)
-            features.append(float(node.disabled_access)) # Convert bool to float
-            features.append(float(node.has_rail))       # Convert bool to float
-            # Categorical (using mappers) - Use index encoding
+            feats = [
+                float(node.disabled_access),
+                float(node.has_rail),
+            ]
             for key in ['architecture', 'cleanliness', 'music', 'size']:
-                mapping = feature_mappers['node'][key]
-                features.append(float(mapping[node[key]]+1))
-            node_features.append(features)
-
+                feats.append(float(feature_mappers['node'][key][node[key]] + 1))
+            node_features.append(feats)
         x = torch.tensor(node_features, dtype=torch.float)
 
-        # --- Edge Index (edge_index) ---
-        source_nodes = []
-        target_nodes = []
-        edge_attrs = []
-         # Define the order of edge features consistently
-        edge_feature_order = [
-             'line_color', 'line_stroke', # From EdgeSpec
-             # Add features from the corresponding LineSpec
-             'has_aircon', 'built'
-         ]
-
+        # --- Edge Index & Features ---
+        src, dst, edge_attrs = [], [], []
         for edge in self.edges:
-            u_idx = node_id_to_idx.get(edge.station1)
-            v_idx = node_id_to_idx.get(edge.station2)
+            u, v = node_id_to_idx[edge.station1], node_id_to_idx[edge.station2]
+            src.extend([u, v])
+            dst.extend([v, u])
 
-            if u_idx is not None and v_idx is not None:
-                # Add edge in both directions for undirected graph
-                source_nodes.extend([u_idx, v_idx])
-                target_nodes.extend([v_idx, u_idx])
+            feats = []
+            for key in ['line_color', 'line_stroke']:
+                feats.append(float(feature_mappers['edge'][key][edge[key]] + 1))
+            line = self.lines.get(edge.line_id)
+            if line:
+                feats.append(float(line.has_aircon))
+                feats.append(float(feature_mappers['line']['built'][line.built] + 1))
+            else:
+                feats.extend([0.0, 0.0])
+            edge_attrs.append(feats)
+            edge_attrs.append(feats)
 
-                # --- Edge Features (edge_attr) ---
-                line = self.lines.get(edge.line_id)
-                features = []
-                # Categorical from EdgeSpec (index)
-                for key in ['line_color', 'line_stroke']:
-                    mapping = feature_mappers['edge'][key]
-                    features.append(float(mapping[edge[key]]+1))
+        edge_index = torch.tensor([src, dst], dtype=torch.long)
+        edge_attr = (torch.tensor(edge_attrs, dtype=torch.float)
+                    if edge_attrs else torch.empty((0, 0), dtype=torch.float))
 
-                # Features from LineSpec (if line exists)
-                if line:
-                    # Boolean
-                    features.append(float(line.has_aircon))
-                     # Categorical (index)
-                    key = 'built'
-                    mapping = feature_mappers['line'][key]
-                    features.append(float(mapping[line[key]]+1))
-                else:
-                    # Handle case where line is missing (append zeros for consistency)
-                    features.extend([0.0, 0.0]) # has_aircon, built_idx
+        # consistency checks
+        if edge_attr.nelement() and edge_attr.shape[0] != edge_index.shape[1]:
+            raise ValueError(f"Shape mismatch: edge_attr {edge_attr.shape} vs edge_index {edge_index.shape}")
+        if not edge_attr.nelement() and edge_index.shape[1] != 0:
+            raise ValueError(f"Shape mismatch: edge_attr {edge_attr.shape} vs edge_index {edge_index.shape}")
 
-                # Add features for both edge directions
-                edge_attrs.append(features)
-                edge_attrs.append(features) # Same features for reverse edge
+        # --- Build structured context as JSON ---
+        context = {"nodes": [], "edges": []}
+        for node in node_list:
+            context["nodes"].append({
+                "id": node_id_to_idx[node.id],
+                "name": getattr(node, "name", None),
+                "attributes": {
+                    "disabled_access": node.disabled_access,
+                    "has_rail": node.has_rail,
+                    "architecture": node.architecture,
+                    "cleanliness": node.cleanliness,
+                    "music": node.music,
+                    "size": node.size
+                }
+            })
+        for edge in self.edges:
+            edge_info = {
+                "source_id": node_id_to_idx[edge.station1],
+                "target_id": node_id_to_idx[edge.station2],
+                "attributes": {
+                    "line_color": edge.line_color,
+                    "line_stroke": edge.line_stroke
+                }
+            }
+            line = self.lines.get(edge.line_id)
+            if line:
+                edge_info["attributes"].update({
+                    "has_aircon": line.has_aircon,
+                    "built":      line.built
+                })
+            context["edges"].append(edge_info)
+        context_str = json.dumps(context, indent=2)
 
-        edge_index = torch.tensor([source_nodes, target_nodes], dtype=torch.long)
-        edge_attr = torch.tensor(edge_attrs, dtype=torch.float) if edge_attrs else torch.empty((0, 0), dtype=torch.float) # Handle no edges case
+        # --- Build node_texts and edge_texts for BERT ---
+        node_texts = []
+        for node in node_list:
+            name = getattr(node, "name", node.id)
+            da = "has disabled access" if node.disabled_access else "does not have disabled access"
+            hr = "has rail"            if node.has_rail       else "does not have rail"
+            arch = node.architecture
+            clean = node.cleanliness
+            music = node.music
+            size = node.size
+            sentence = (
+                f"{name} {da} and {hr}. "
+                f"It features {arch} architecture, has {clean} cleanliness, "
+                f"{music} music, and is {size} in size."
+            )
+            node_texts.append(sentence)
 
-        # Ensure edge_attr shape matches number of edges
-        if edge_attr.nelement() > 0 and edge_attr.shape[0] != edge_index.shape[1]:
-             raise ValueError(f"Shape mismatch: edge_attr ({edge_attr.shape}) vs edge_index ({edge_index.shape})")
-        elif edge_attr.nelement() == 0 and edge_index.shape[1] != 0 :
-             raise ValueError(f"Shape mismatch: edge_attr ({edge_attr.shape}) vs edge_index ({edge_index.shape})")
+        edge_texts = []
+        for edge in self.edges:
+            src_name = getattr(self.nodes[edge.station1], "name", edge.station1)
+            dst_name = getattr(self.nodes[edge.station2], "name", edge.station2)
+            lc = edge.line_color
+            ls = edge.line_stroke
+            line = self.lines.get(edge.line_id)
+            if line:
+                ac = "has air conditioning" if line.has_aircon else "does not have air conditioning"
+                built = line.built
+                sentence = (
+                    f"There is a {ls} {lc} line from {src_name} to {dst_name}. "
+                    f"It {ac} and was built in {built}."
+                )
+            else:
+                sentence = (
+                    f"There is a {ls} {lc} line from {src_name} to {dst_name}."
+                )
+            edge_texts.append(sentence)
 
-        # Store original IDs and potentially other metadata
+        # --- Assemble Data object ---
         data = Data(x=x, edge_index=edge_index, edge_attr=edge_attr)
-        data.graph_id = self.id
-        data.node_ids = list(node_id_to_idx.keys()) # Store original node IDs
-        # Add mappers or feature names for interpretability?
-        # data.node_feature_names = node_feature_order
-        # data.edge_feature_names = edge_feature_order
-
-        # Placeholders for questions and answers to be added later
-        # data.questions = []
-        # data.answers = []
-        # data.question_types = []
-        # data.question_funcs = [] # Store functional program string if needed
+        data.graph_id    = self.id
+        data.node_ids    = list(node_id_to_idx.keys())
+        data.context     = context_str
+        data.node_texts  = node_texts
+        data.edge_texts  = edge_texts
 
         return data
+
+
 
 # We don't need DocumentSpec anymore, as data is combined in generate.py
 # class DocumentSpec(Strippable): ... (REMOVE)

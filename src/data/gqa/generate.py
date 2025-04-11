@@ -144,71 +144,18 @@ def generate_pyg_dataset(args, forms_to_use: List[QuestionForm], output_dir: Pat
             attempts_for_this_graph += 1
             form_try_count[form.type_string] += 1
             
-            data_obj = Data(x=pyg_data.x, edge_index=pyg_data.edge_index, edge_attr=pyg_data.edge_attr, graph_id=pyg_data.graph_id, node_ids=pyg_data.node_ids)
+            data_obj = pyg_data.clone() # Clone the PyG Data object for each question
 
             try:
                 q_spec, answer = form.generate(graph_spec, args)
 
                 if q_spec is not None and answer is not None:
                     # Store QA pair within the PyG Data object
-                    # pyg_data.questions.append(q_spec.english)
-                    # pyg_data.answers.append(answer)
-                    # pyg_data.question_types.append(q_spec.type_string)
-                    # pyg_data.question_funcs.append(q_spec.functional) # Store functional dict
-                    
                     data_obj.question = q_spec.english
+                    data_obj.question_group = q_spec.group
+                    data_obj.question_subgroup = q_spec.subgroup
                     data_obj.label = str(answer)
                     data_obj.question_type = q_spec.type_string
-                    # data_obj.question_func = q_spec.functional # Store functional dict
-                    feature_mappers['node']['disabled_access'] = {'no': 0, 'yes': 1}
-                    feature_mappers['node']['has_rail'] = {'no': 0, 'yes': 1}
-                    reverse_map_node = {}
-                    reverse_map_edge = {}
-                    for cls in feature_mappers['node']:
-                        reverse_map_node[cls] = {}
-                        for it in feature_mappers['node'][cls].items():
-                            reverse_map_node[cls][it[1]] = it[0]
-                        idx = len(reverse_map_node[cls])
-                        reverse_map_node[cls][idx] = "not available"
-                    feature_mappers['line']['has_aircon'] = {'no': 0, 'yes': 1}
-                    for cls in feature_mappers['line']:
-                        reverse_map_edge[cls] = {}
-                        for it in feature_mappers['line'][cls].items():
-                            reverse_map_edge[cls][it[1]] = it[0]
-                        idx = len(reverse_map_edge[cls])
-                        reverse_map_edge[cls][idx] = "not available"
-
-                    feature_mappers['line'].pop('has_aircon')
-                    feature_mappers['node'].pop('has_rail')
-                    feature_mappers['node'].pop('disabled_access')
-                    access = [reverse_map_node["disabled_access"][i] for i in pyg_data.x[:, 0].tolist()]
-                    rail = [reverse_map_node["has_rail"][i] for i in pyg_data.x[:, 1].tolist()]
-                    arch = [reverse_map_node["architecture"][i] for i in pyg_data.x[:, 2].tolist()]
-                    clean = [reverse_map_node["cleanliness"][i] for i in pyg_data.x[:, 3].tolist()]
-                    music = [reverse_map_node["music"][i] for i in pyg_data.x[:, 4].tolist()]
-                    size = [reverse_map_node["size"][i] for i in pyg_data.x[:, 5].tolist()]
-                    data_obj.context = "node_id, node_name, node_attr\n" # Placeholder for context if needed
-
-                    node_sent = [
-                        f"{i1}, {graph_spec.nodes[idx].name}, disabled_access: {a}; has_rail: {r}; architecture: {ar}; cleanliness: {c}; music: {m}; size: {s}"
-                        for idx, a, r, ar, c, m, s, i1 in zip(pyg_data.node_ids, access, rail, arch, clean, music, size, range(0, len(pyg_data.node_ids)))
-                    ]
-                    
-                    data_obj.context += "\n".join(node_sent)        
-
-                    data_obj.context += "\nsrc, edge_attr, dst\n"
-
-                    color = [reverse_map_edge["color"][int(i)] for i in pyg_data.edge_attr[:, 0].tolist()]
-                    stroke = [reverse_map_edge["stroke"][int(i)] for i in pyg_data.edge_attr[:, 1].tolist()]
-                    aircon = [reverse_map_edge["has_aircon"][int(i)] for i in pyg_data.edge_attr[:, 2].tolist()]
-                    built = [reverse_map_edge["built"][int(i)] for i in pyg_data.edge_attr[:, 3].tolist()]
-
-                    edge_sent = [
-                        f"{src}, line color: {c}; line stroke: {s}; line built year: {b}; air conditioning: {a}, {dst}"
-                        for src, c, s, b, a, dst in zip(pyg_data.edge_index[0], color, stroke, built, aircon, pyg_data.edge_index[1])
-                    ]
-                    
-                    data_obj.context += "\n".join(edge_sent)   
 
                     dataset.append(data_obj)
 

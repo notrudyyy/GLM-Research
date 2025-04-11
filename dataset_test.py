@@ -16,10 +16,10 @@ def main(_):
     print(f"Number of samples: {len(dataset)}")
     print(f"First sample: {dataset[0]}")
     
-    dataset = CLEGRFactsDataset(root="datasets", force_reload=True)
-    print("Dataset loaded successfully.")
-    print(f"Number of samples: {len(dataset)}")
-    print(f"First sample: {dataset[0]}")
+    # dataset = CLEGRFactsDataset(root="datasets", force_reload=True)
+    # print("Dataset loaded successfully.")
+    # print(f"Number of samples: {len(dataset)}")
+    # print(f"First sample: {dataset[0]}")
     
 
     # dataset.edge_text_embed(dataset[0].edge_attr)
