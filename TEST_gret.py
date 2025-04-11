@@ -282,21 +282,20 @@ def train_manually(model, glm, train_loader, lr: float, manual_epochs: int):
 
 def evaluate(model: BaseGLM, loader, evaluator: DatasetEvaluator):
     model.eval()
-    preds = []
-    gts = []
-    max_tok_len = evaluator.max_class_toklen(model.llm.tokenizer)
+    # preds = []
+    # gts = []
+    # max_tok_len = evaluator.max_class_toklen(model.llm.tokenizer)
+    max_tok_len = 32
     with torch.no_grad():
         for data in tqdm(loader):
             data = data.to(model.llm.device)
-            out_seq = model.inference(data, max_out_tokens=max_tok_len)
-            label = data.label
-            preds.extend(out_seq)
-            gts.extend(label)
+            out_seq = model.inference(data, max_out_tokens=max_tok_len)[0]
+            evaluator(data, out_seq)
 
-    accuracy = evaluator(preds, gts)
+    accuracy = evaluator.compute_metrics()
 
-    for p, g in zip(evaluator.preds, evaluator.gts):
-        logging.info("Prediction: %s, Ground truth: %s", p, g)
+    # for p, g in zip(evaluator.preds, evaluator.gts):
+    #     logging.info("Prediction: %s, Ground truth: %s", p, g)
     
     return accuracy
 
@@ -399,12 +398,12 @@ def main(argv):
         lr=FLAGS.lr,
     )
     
-    evaluator = get_evaluator("cora")
+    evaluator = get_evaluator(FLAGS.dataset)
 
-    run_inference(model.model, test_loader, evaluator, num_samples=5)
+    # run_inference(model.model, test_loader, evaluator, num_samples=5)
 
-    # test_accuracy = evaluate(model.model, test_loader, evaluator)
-    # logging.info("Test accuracy: %.4f", test_accuracy)
+    test_accuracy = evaluate(model.model, test_loader, evaluator)
+    logging.info("Test accuracy: %.4f", test_accuracy)
 
 
 if __name__ == "__main__":

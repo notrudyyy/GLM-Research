@@ -11,7 +11,7 @@ def main(_):
     #     model_name="microsoft/Phi-3.5-mini-instruct",
     #     num_params=2,
     # )
-    dataset = CLEGRReasoningDataset(root="datasets", force_reload=True)
+    dataset = CLEGRReasoningDataset(root="datasets")
     print("Dataset loaded successfully.")
     print(f"Number of samples: {len(dataset)}")
     print(f"First sample: {dataset[0]}")
