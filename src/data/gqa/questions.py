@@ -161,6 +161,8 @@ class QuestionForm:
             # 4. Execute the functional program to get the answer
             answer = functional_program(graph)
 
+            self.answer_type = type(answer)      
+
             # 5. Validate the answer
             if not self.answer_valid(graph, answer, *selected_args):
                 logger.debug(
@@ -178,6 +180,29 @@ class QuestionForm:
                 else:
                     english_args.append(str(arg))
             english = self.english.format(*english_args)
+
+            print(english)
+
+            if self.answer_type is str:
+                english += " Output a single word answer."
+            elif self.answer_type is int:
+                english += " Output a single integer."
+            elif self.answer_type is float:
+                english += " Output a single real number."
+            elif self.answer_type is list:
+                english += " Output a comma seperated list of "
+                if len(answer) > 0 and type(answer[0]) is int:
+                    english += "integers."
+                elif len(answer) > 0 and type(answer[0]) is float:
+                    english += "floats."
+                elif len(answer) > 0 and type(answer[0]) is bool:
+                    english += "True/False."
+                else:
+                    english += "words."
+            elif self.answer_type is bool:
+                engish += " Output True/False."
+            else:
+                print("Answer is of none of the mentioned classes")
 
             # 7. Get the serializable functional representation
             functional_dict = functional_program.to_dict()
@@ -507,7 +532,8 @@ question_forms.extend(
     ]
 )
 
-
+# 16 reasoning questions
+# 19 fact based questions
 # --- Assign type_ids ---
 for idx, form in enumerate(question_forms):
     form.type_id = idx
