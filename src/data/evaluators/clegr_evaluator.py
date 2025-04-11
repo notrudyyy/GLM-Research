@@ -170,8 +170,7 @@ class CLEGREvaluator(DatasetEvaluator):
                 metrics["by_type"][qtype] = {"accuracy": acc}
 
             # Numeric → exact accuracy + MAE + RMSE
-            elif scorer is self.numeric_match:
-
+            elif scorer == self.numeric_match:
                 def to_float(s):
                     try:
                         return float(s)
@@ -187,7 +186,7 @@ class CLEGREvaluator(DatasetEvaluator):
                 # exact match rate
                 exact_acc = sum(p == g for p, g in zip(p_nums, g_nums)) / len(g_nums)
                 mae = mean_absolute_error(g_nums, p_nums)
-                rmse = root_mean_squared_error(g_nums, p_nums, squared=False)
+                rmse = root_mean_squared_error(g_nums, p_nums)
                 metrics["by_type"][qtype] = {
                     "exact_accuracy": exact_acc,
                     "MAE": mae,
