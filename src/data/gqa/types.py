@@ -286,6 +286,7 @@ class GraphSpec:
                     f"There is a {ls} {lc} line from {src_name} to {dst_name}."
                 )
             edge_texts.append(sentence)
+            edge_texts.append(sentence)
 
         # --- Assemble Data object ---
         data = Data(x=x, edge_index=edge_index, edge_attr=edge_attr)

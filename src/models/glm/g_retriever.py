@@ -78,13 +78,13 @@ class GRetriever(BaseGLM):
             self.llm_generator = get_peft_model(self.llm_generator, config)
 
         gnn = GAT(
-            num_layers=2,
-            input_dim=1024,
-            hidden_dim=512,
-            output_dim=512,
+            num_layers=3,
+            input_dim=768,
+            hidden_dim=1024,
+            output_dim=1024,
             num_heads=4,
             task_level="graph_classification",
-            edge_dim=1024,
+            edge_dim=768,
         )
         
         super().__init__(llm, gnn, use_lora, projector_out_channels, n_gnn_toks)

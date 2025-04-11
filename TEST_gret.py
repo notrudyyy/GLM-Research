@@ -21,11 +21,11 @@ from lightning.pytorch.strategies import DDPStrategy
 # Define command-line flags
 FLAGS = flags.FLAGS
 
-flags.DEFINE_string("method", "node-g-retriever", "Method to use for training.")
+flags.DEFINE_string("method", "g-retriever", "Method to use for training.")
 flags.DEFINE_string("root", "datasets", "Root directory for raw and processed data.")
-flags.DEFINE_string("dataset", "clegr-facts", "The dataset to use.")
+flags.DEFINE_string("dataset", "clegr-reasoning", "The dataset to use.")
 flags.DEFINE_integer("seed", 0, "The random seed.")
-flags.DEFINE_integer("batch_size", 2, "Batch size for the training DataLoader.")
+flags.DEFINE_integer("batch_size", 32, "Batch size for the training DataLoader.")
 flags.DEFINE_float("lr", 1e-3, "Learning rate for the optimizer.")
 flags.DEFINE_integer("epochs", 30, "Number of epochs for training with Lightning.")
 flags.DEFINE_integer(
@@ -141,7 +141,7 @@ def create_dataloaders(
         shuffle=True,
         num_workers=num_workers,
     )
-    val_loader = DataLoader(val_dataset, num_workers=num_workers, shuffle=False)
+    val_loader = DataLoader(val_dataset, num_workers=num_workers, shuffle=False, batch_size=batch_size)
     test_loader = DataLoader(test_dataset, num_workers=num_workers, shuffle=False)
     logging.info("Data loaders created.")
     return train_loader, val_loader, test_loader
@@ -307,7 +307,8 @@ def run_inference(model: BaseGLM, test_loader, evaluator: DatasetEvaluator, num_
 
     # Obtain maximum token length using evaluator utility.
     # (Assuming evaluator.max_class_toklen accepts a tokenizer and returns the max token length.)
-    max_tok_len = evaluator.max_class_toklen(model.llm.tokenizer)
+    # max_tok_len = evaluator.max_class_toklen(model.llm.tokenizer)
+    max_tok_len = 32
 
     with torch.no_grad():
         for batch in test_loader:
