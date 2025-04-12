@@ -24,7 +24,7 @@ from lightning.pytorch.strategies import DDPStrategy
 # Define command-line flags
 FLAGS = flags.FLAGS
 
-flags.DEFINE_string("method", "tea-glm", "Method to use for training.")
+flags.DEFINE_string("method", "llm-only", "Method to use for training.")
 flags.DEFINE_string("root", "datasets", "Root directory for raw and processed data.")
 flags.DEFINE_string("dataset", "cora", "The dataset to use.")
 flags.DEFINE_integer("seed", 0, "The random seed.")
@@ -189,8 +189,9 @@ def initialize_model(lr: float) -> pl.LightningModule:
     # Freeze LLM parameters.
     for param in glm.llm.parameters():
         param.requires_grad = False
-    for param in glm.gnn.parameters():
-        param.requires_grad = False
+    if glm.gnn is not None:
+        for param in glm.gnn.parameters():
+            param.requires_grad = False
 
     model = get_glm_lightning_module(method=FLAGS.method)(model=glm, lr=lr)
     logging.info("Model initialized successfully.")
@@ -353,7 +354,8 @@ def main(argv):
 
     # Evaluate the model
     model = get_glm_lightning_module(FLAGS.method).load_from_checkpoint(
-        f"{FLAGS.save_dir}/{FLAGS.method}/projector_{FLAGS.dataset}_seed_{FLAGS.seed}.ckpt",
+        "/home/akshit.sinha/multimodal_explainability/models/glm-lite/projector_cora_seed_0.ckpt",
+        # f"{FLAGS.save_dir}/{FLAGS.method}/projector_{FLAGS.dataset}_seed_{FLAGS.seed}.ckpt",
         model=model.model,
         lr=FLAGS.lr,
     )

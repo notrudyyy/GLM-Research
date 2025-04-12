@@ -5,6 +5,7 @@ from .glm.lite import GLMLite, GLMLiteLightningModule
 from .glm.teaglm import TEA_GLM, TEA_GLM_LightningModule
 from .glm.g_retriever import GRetriever, GRetrieverLightningModule
 from .glm.node_g_retrieiver import NodeGRetriever, NodeGRetrieverLightningModule
+from .glm.llm_only import LLMOnly, LLMOnlyLightningModule
 
 def get_glm(method):
     mapper = {
@@ -12,6 +13,7 @@ def get_glm(method):
         "tea-glm": TEA_GLM,
         "g-retriever": GRetriever,
         "node-g-retriever": NodeGRetriever,
+        "llm-only": LLMOnly,
     }
     return mapper[method]
 
@@ -21,5 +23,6 @@ def get_glm_lightning_module(method):
         "tea-glm": TEA_GLM_LightningModule,
         "g-retriever": GRetrieverLightningModule,
         "node-g-retriever": NodeGRetrieverLightningModule,
+        "llm-only": LLMOnlyLightningModule,
     }
     return mapper[method]
