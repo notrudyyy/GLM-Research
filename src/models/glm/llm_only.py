@@ -1,4 +1,5 @@
 import json
+from absl import logging
 from typing import Optional
 import torch
 import lightning as pl
@@ -9,6 +10,7 @@ from src.modifiers import Modifier
 from src.models.glm.base import BaseGLM
 from src.models import GAT
 from src.models.llm.llm_wrapper import LLM
+
 
 class LLMOnly(BaseGLM):
     r"""
@@ -33,13 +35,15 @@ class LLMOnly(BaseGLM):
 
         # with open(f"{pretrain_path}_model_params.json", "r") as f:
         #     param_dict = json.load(f)
-        
+
         # gnn = GAT(**param_dict).to(llm.device)
-        
+
         # # load state dict
         # state_dict = torch.load(f"{pretrain_path}_model.pth", weights_only=False)
         # gnn.load_state_dict(state_dict)
-        super().__init__(llm, use_lora=use_lora, projector_out_channels=0, n_gnn_toks=0, gnn=None)
+        super().__init__(
+            llm, use_lora=use_lora, projector_out_channels=0, n_gnn_toks=0, gnn=None
+        )
         # super().__init__(llm, gnn, use_lora, 0, 0)
 
         self.prepare_projector()
@@ -48,7 +52,7 @@ class LLMOnly(BaseGLM):
         if self.gnn is None:
             self.projector = None
             return
-        
+
         projector_in_channels = self.gnn.layers[-1].out_channels
         self.projector = torch.nn.Sequential(
             torch.nn.Linear(
@@ -70,18 +74,6 @@ class LLMOnly(BaseGLM):
 
         node_id = data.node_id if hasattr(data, "node_id") else None
         context = data.context if hasattr(data, "context") else None
-        if self.gnn:
-            x = self.encode_graph(data)
-        else:
-            x = data
-        # filter based on node_id
-        if node_id is not None and self.gnn:
-            x = x[node_id]
-        if self.projector:
-            x = self.projector(x)
-        # print(x.shape)
-        xs = [hi.squeeze(0) for hi in x.split(1, dim=0)]
-        # print(xs)
 
         # convert context to text from dict
         con = []
@@ -98,14 +90,12 @@ class LLMOnly(BaseGLM):
         # if len(batch_unique) < batch_size:
         #     xs = [xs[i] if i in batch_unique else None for i in range(batch_size)]
 
-        xs = [None for i in range(batch_size)]
-
         # print(xs.shape)
         (
             inputs_embeds,
             attention_mask,
             label_input_ids,
-        ) = self.llm._get_embeds(data.question, con, xs, data.label)
+        ) = self.llm._get_embeds(data.question, con, None, data.label)
 
         with self.llm.autocast_context:
             outputs = self.llm_generator(
@@ -116,9 +106,9 @@ class LLMOnly(BaseGLM):
             )
 
         return outputs.loss
-    
+
     @torch.no_grad()
-    def inference(self, data, max_out_tokens: int, modifier: Optional[Modifier] =None):
+    def inference(self, data, max_out_tokens: int, modifier: Optional[Modifier] = None):
         self.llm.eval()
 
         # Extract optional fields if they exist.
@@ -133,19 +123,16 @@ class LLMOnly(BaseGLM):
         for i in range(len(data.question)):
             tempcon = ""
             if context is not None:
-                for key, value in context.items():
-                    tempcon += key + ": " + value[i] + "\n"
+                if type(context) == dict:
+                    for key, value in context.items():
+                        tempcon += key + ": " + value[i] + "\n"
+                elif type(context) == str:
+                    tempcon = context
             con.append(tempcon)
-        # Ensure that the number of graph tokens aligns with the batch.
-        batch_unique = data.batch.unique()
-        batch_size = len(question)
-        # if len(batch_unique) < batch_size:
-        #     xs = [xs[i] if i in batch_unique else None for i in range(batch_size)]
-
-        xs = [None for i in range(batch_size)]
-
         # Get the inputs for the language model.
-        inputs_embeds, attention_mask, _ = self.llm._get_embeds(question, con, None, modifier=modifier)
+        inputs_embeds, attention_mask, _ = self.llm._get_embeds(
+            question, con, None, modifier=modifier
+        )
         with self.llm.autocast_context:
             outputs = self.generate(
                 inputs_embeds=inputs_embeds,
@@ -154,6 +141,7 @@ class LLMOnly(BaseGLM):
                 return_dict_in_generate=True,
             )
         return self.llm.tokenizer.batch_decode(outputs, skip_special_tokens=True)
+
 
 class LLMOnlyLightningModule(pl.LightningModule):
     def __init__(self, model, lr=1e-3):
@@ -170,7 +158,7 @@ class LLMOnlyLightningModule(pl.LightningModule):
         loss = self(batch)
         self.log("train_loss", loss)
         return loss
-    
+
     def validation_step(self, batch, batch_idx):
         loss = self(batch)
         self.log("val_loss", loss, batch_size=1, sync_dist=True)

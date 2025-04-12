@@ -392,12 +392,19 @@ def main(argv):
             )
 
     # Evaluate the model
-    model = get_glm_lightning_module(FLAGS.method).load_from_checkpoint(
-        f"{FLAGS.save_dir}/{FLAGS.method}/projector_{FLAGS.dataset}_seed_{FLAGS.seed}.ckpt",
-        model=model.model,
-        lr=FLAGS.lr,
-    )
-    
+    try:
+        model = get_glm_lightning_module(FLAGS.method).load_from_checkpoint(
+            f"{FLAGS.save_dir}/{FLAGS.method}/projector_{FLAGS.dataset}_seed_{FLAGS.seed}.ckpt",
+            model=model.model,
+            lr=FLAGS.lr,
+        )
+    except Exception as e:
+        if FLAGS.method == "llm-only":
+            logging.info("LLM Model only, no checkpoint to load.")
+        else:
+            logging.error("Error loading model checkpoint: %s", e)
+            return
+        
     evaluator = get_evaluator(FLAGS.dataset)
 
     # run_inference(model.model, test_loader, evaluator, num_samples=5)
