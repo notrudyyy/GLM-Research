@@ -354,8 +354,7 @@ def main(argv):
 
     # Evaluate the model
     model = get_glm_lightning_module(FLAGS.method).load_from_checkpoint(
-        "/home/akshit.sinha/multimodal_explainability/models/glm-lite/projector_cora_seed_0.ckpt",
-        # f"{FLAGS.save_dir}/{FLAGS.method}/projector_{FLAGS.dataset}_seed_{FLAGS.seed}.ckpt",
+        f"{FLAGS.save_dir}/{FLAGS.method}/projector_{FLAGS.dataset}_seed_{FLAGS.seed}.ckpt",
         model=model.model,
         lr=FLAGS.lr,
     )

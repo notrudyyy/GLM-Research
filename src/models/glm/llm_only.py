@@ -145,7 +145,7 @@ class LLMOnly(BaseGLM):
         xs = [None for i in range(batch_size)]
 
         # Get the inputs for the language model.
-        inputs_embeds, attention_mask, _ = self.llm._get_embeds(question, con, xs, modifier=modifier)
+        inputs_embeds, attention_mask, _ = self.llm._get_embeds(question, con, None, modifier=modifier)
         with self.llm.autocast_context:
             outputs = self.generate(
                 inputs_embeds=inputs_embeds,
