@@ -15,8 +15,10 @@ from src.models import get_glm, get_glm_lightning_module
 from src.data import CoraDataset, NodeDataLoaderCollator, get_dataset
 from src.utils import remove_hook_from_module, load_llm_params, TimeModelCheckpoint
 
-# from pytorch_lightning.strategies import DDPStrategy
-from lightning.pytorch.strategies import DDPStrategy
+# Add FSDP imports
+from lightning.pytorch.strategies import DDPStrategy, FSDPStrategy
+from torch.distributed.fsdp import FullyShardedDataParallel as FSDP
+from torch.distributed.fsdp.wrap import transformer_auto_wrap_policy
 from lightning.pytorch.callbacks.early_stopping import EarlyStopping
 
 # Define command-line flags
@@ -51,7 +53,7 @@ flags.DEFINE_string(
 flags.DEFINE_string(
     "strategy",
     "ddp",
-    "Training strategy (e.g., 'ddp', 'fsdp'). Currently, only 'ddp' is implemented.",
+    "Training strategy (e.g., 'ddp', 'fsdp'). 'fsdp' enables Fully Sharded Data Parallel training.",
 )
 flags.DEFINE_integer("gnn_hidden_channels", 64, "Number of hidden channels in the GNN.")
 flags.DEFINE_integer("gnn_num_layers", 2, "Number of layers in the GNN.")
@@ -69,6 +71,12 @@ flags.DEFINE_string(
 )
 flags.DEFINE_string("save_dir", "models", "Directory to save the model checkpoints")
 flags.DEFINE_bool("evaluate_only", False, "Whether to only evaluate the model.")
+flags.DEFINE_string(
+    "precision", "bf16-mixed", "Precision to use for training (e.g., '32', 'bf16-mixed')."
+)
+flags.DEFINE_bool(
+    "activation_checkpointing", False, "Whether to use activation checkpointing with FSDP."
+)
 
 
 def load_dataset(root: str) -> CoraDataset:
@@ -150,6 +158,41 @@ def create_dataloaders(
     return train_loader, val_loader, test_loader
 
 
+def get_transformer_layer_class(model_name):
+    """Identify the transformer layer class for the given model.
+    
+    Args:
+        model_name (str): Name of the LLM model.
+        
+    Returns:
+        class: The transformer layer class or None if not identified.
+    """
+    model_name_lower = model_name.lower()
+    
+    if "phi" in model_name_lower:
+        try:
+            from transformers.models.phi.modeling_phi import PhiDecoderLayer
+            return PhiDecoderLayer
+        except ImportError:
+            logging.warning("Could not import PhiDecoderLayer")
+    elif "llama" in model_name_lower:
+        try:
+            from transformers.models.llama.modeling_llama import LlamaDecoderLayer
+            return LlamaDecoderLayer
+        except ImportError:
+            logging.warning("Could not import LlamaDecoderLayer")
+    elif "mistral" in model_name_lower:
+        try:
+            from transformers.models.mistral.modeling_mistral import MistralDecoderLayer
+            return MistralDecoderLayer
+        except ImportError:
+            logging.warning("Could not import MistralDecoderLayer")
+    # Add more model types as needed
+    
+    logging.warning(f"Could not identify transformer layer class for model: {model_name}")
+    return None
+
+
 def initialize_model(lr: float) -> pl.LightningModule:
     """Initializes the model and Lightning module.
 
@@ -212,13 +255,35 @@ def initialize_model(lr: float) -> pl.LightningModule:
         model, pl.LightningModule
     ), f"Model does not subclass LightningModule: {type(model).__name__}"
 
-    # print("Model's state_dict:")
-    # for param_tensor in model.state_dict():
-    #     print(param_tensor, "\t", model.state_dict()[param_tensor].size(), "\t", type(model.state_dict()[param_tensor]).__name__)
-    # raise NotImplementedError
-
     logging.info("Model initialized and LLM parameters frozen.")
     return model
+
+
+def check_fsdp_compatibility(model):
+    """Checks if the model structure is compatible with FSDP.
+    
+    Args:
+        model: The model to check.
+    """
+    if FLAGS.strategy.lower() != "fsdp":
+        return
+        
+    transformer_layer_class = get_transformer_layer_class(FLAGS.llm_model_name)
+    if transformer_layer_class is None:
+        logging.warning("No transformer layer class identified for FSDP auto-wrapping.")
+        return
+        
+    # Check if we've identified transformer layers in the model
+    transformer_found = False
+    for _, module in model.named_modules():
+        if isinstance(module, transformer_layer_class):
+            transformer_found = True
+            break
+            
+    if not transformer_found:
+        logging.warning("Could not find any transformer layers in the model. FSDP auto-wrapping might not work efficiently.")
+    else:
+        logging.info(f"Found transformer layers of type {transformer_layer_class.__name__} for FSDP auto-wrapping.")
 
 
 def train_with_lightning(model, train_loader, val_loader, epochs: int):
@@ -230,10 +295,36 @@ def train_with_lightning(model, train_loader, val_loader, epochs: int):
         val_loader: DataLoader for validation data.
         epochs (int): Number of epochs to train.
     """
-    strategy = None
-    if FLAGS.strategy.lower() == "ddp":
+    strategy = FLAGS.strategy.lower()
+    
+    if strategy == "ddp":
         strategy = DDPStrategy()
-    # Additional strategies (e.g., FSDP) can be added here based on FLAGS.strategy.
+    elif strategy == "fsdp":
+        transformer_layer_cls = get_transformer_layer_class(FLAGS.llm_model_name)
+        
+        auto_wrap_policy = None
+        if transformer_layer_cls:
+            logging.info(f"Using transformer auto-wrap policy with {transformer_layer_cls.__name__}")
+            auto_wrap_policy = transformer_auto_wrap_policy(
+                transformer_layer_cls=transformer_layer_cls,
+            )
+        
+        activation_checkpointing_set = transformer_layer_cls if FLAGS.activation_checkpointing and transformer_layer_cls else None
+        if activation_checkpointing_set:
+            logging.info(f"Enabling activation checkpointing for {transformer_layer_cls.__name__}")
+        
+        strategy = FSDPStrategy(
+            auto_wrap_policy=auto_wrap_policy,
+            activation_checkpointing=activation_checkpointing_set,
+            cpu_offload=False,
+            limit_all_gathers=True,
+            precision=FLAGS.precision,
+            sharding_strategy="FULL_SHARD",  # Most memory-efficient strategy
+        )
+        logging.info("Using FSDP strategy with auto-wrapped transformer layers.")
+    else:
+        logging.warning("Unknown strategy: %s. Using DDP instead.", FLAGS.strategy)
+        strategy = DDPStrategy()
 
     checkpoint_callback = TimeModelCheckpoint(
         dirpath=f"{FLAGS.save_dir}/{FLAGS.method}/",
@@ -251,6 +342,7 @@ def train_with_lightning(model, train_loader, val_loader, epochs: int):
         devices=FLAGS.num_gpus,
         strategy=strategy,
         callbacks=[checkpoint_callback, early_stop_callback],
+        precision=FLAGS.precision,
     )
     trainer.fit(model=model, train_dataloaders=train_loader, val_dataloaders=val_loader)
     logging.info("Training with Lightning completed.")
@@ -289,8 +381,6 @@ def train_manually(model, glm, train_loader, lr: float, manual_epochs: int):
 
 def evaluate(model: BaseGLM, loader, evaluator: DatasetEvaluator):
     model.eval()
-    # preds = []
-    # gts = []
     max_tok_len = evaluator.max_class_toklen(model.llm.tokenizer)
     with torch.no_grad():
         for data in tqdm(loader):
@@ -299,9 +389,6 @@ def evaluate(model: BaseGLM, loader, evaluator: DatasetEvaluator):
             evaluator(data, out_seq)
 
     accuracy = evaluator.compute_metrics()
-
-    # for p, g in zip(evaluator.preds, evaluator.gts):
-    #     logging.info("Prediction: %s, Ground truth: %s", p, g)
     
     return accuracy
 
@@ -311,7 +398,6 @@ def run_inference(model: BaseGLM, test_loader, evaluator: DatasetEvaluator, num_
     count = 0
 
     # Obtain maximum token length using evaluator utility.
-    # (Assuming evaluator.max_class_toklen accepts a tokenizer and returns the max token length.)
     max_tok_len = evaluator.max_class_toklen(model.llm.tokenizer)
 
     with torch.no_grad():
@@ -320,7 +406,6 @@ def run_inference(model: BaseGLM, test_loader, evaluator: DatasetEvaluator, num_
             # Use model.inference to generate outputs.
             out_seq = model.inference(batch, max_out_tokens=max_tok_len)
             # Here, assuming that batch.label exists and that out_seq is a list or tensor of outputs.
-            # You might need to adjust if the data structure differs.
             label = batch.label if hasattr(batch, 'label') else "N/A"
 
             # Append the results in JSON-friendly format.
@@ -372,9 +457,6 @@ def main(argv):
             first_sample.question,
             first_sample.label,
             first_sample.context,
-            first_sample.x,
-            first_sample.edge_index,
-            first_sample.edge_attr
         )
     except Exception as e:
         logging.error("Error accessing data list items: %s", e)
@@ -389,6 +471,10 @@ def main(argv):
 
     # Initialize model and Lightning module
     model = initialize_model(FLAGS.lr)
+    
+    # Check FSDP compatibility if using FSDP strategy
+    if FLAGS.strategy.lower() == "fsdp":
+        check_fsdp_compatibility(model.model)
 
     if not FLAGS.evaluate_only:
         # Train the model
