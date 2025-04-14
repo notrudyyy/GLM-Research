@@ -17,6 +17,7 @@ from src.utils import remove_hook_from_module, load_llm_params, TimeModelCheckpo
 
 # from pytorch_lightning.strategies import DDPStrategy
 from lightning.pytorch.strategies import DDPStrategy
+from lightning.pytorch.callbacks.early_stopping import EarlyStopping
 
 # Define command-line flags
 FLAGS = flags.FLAGS
@@ -24,6 +25,7 @@ FLAGS = flags.FLAGS
 flags.DEFINE_string("method", "g-retriever", "Method to use for training.")
 flags.DEFINE_string("root", "datasets", "Root directory for raw and processed data.")
 flags.DEFINE_string("dataset", "clegr-reasoning", "The dataset to use.")
+flags.DEFINE_integer("num_gpus", 1, "For multi-gpu training.")
 flags.DEFINE_integer("seed", 0, "The random seed.")
 flags.DEFINE_integer("batch_size", 32, "Batch size for the training DataLoader.")
 flags.DEFINE_float("lr", 1e-3, "Learning rate for the optimizer.")
@@ -139,6 +141,7 @@ def create_dataloaders(
         train_dataset,
         batch_size=batch_size,
         shuffle=True,
+        collate_fn=NodeDataLoaderCollator() if FLAGS.dataset in ["cora", "pubmed", "cora-lp"] else None,
         num_workers=num_workers,
     )
     val_loader = DataLoader(val_dataset, num_workers=num_workers, shuffle=False, batch_size=batch_size)
@@ -191,6 +194,9 @@ def initialize_model(lr: float) -> pl.LightningModule:
     # Freeze LLM parameters.
     for param in glm.llm.parameters():
         param.requires_grad = False
+    if FLAGS.method not in ["g-retriever", "node-g-retriever", "llm-only"]:
+        for param in glm.gnn.parameters():
+            param.requires_grad = False
 
     model = get_glm_lightning_module(method=FLAGS.method)(model=glm, lr=lr)
     logging.info("Model initialized successfully.")
@@ -200,7 +206,6 @@ def initialize_model(lr: float) -> pl.LightningModule:
     for name, param in model.named_parameters():
         if param.requires_grad:
             print(name)
-    
 
     # check if the model subclasses lightning module correctly
     assert isinstance(
@@ -237,20 +242,22 @@ def train_with_lightning(model, train_loader, val_loader, epochs: int):
         enable_version_counter=True,
     )
 
+    early_stop_callback = EarlyStopping(monitor="val_loss", min_delta=1e-3, patience=3, verbose=False, mode="min", strict=True)
+
     trainer = pl.Trainer(
         max_epochs=epochs,
         log_every_n_steps=200,
         accelerator=FLAGS.accelerator,
-        devices="auto",
+        devices=FLAGS.num_gpus,
         strategy=strategy,
-        callbacks=[checkpoint_callback],
+        callbacks=[checkpoint_callback, early_stop_callback],
     )
     trainer.fit(model=model, train_dataloaders=train_loader, val_dataloaders=val_loader)
     logging.info("Training with Lightning completed.")
 
     # load the best model
-    model = get_glm_lightning_module(method=FLAGS.method)
-
+    new_name = checkpoint_callback.best_model_path.split('.ckpt--')[0]+".ckpt"
+    os.rename(checkpoint_callback.best_model_path, new_name)
 
 def train_manually(model, glm, train_loader, lr: float, manual_epochs: int):
     """Trains the model manually without Lightning.
@@ -284,8 +291,7 @@ def evaluate(model: BaseGLM, loader, evaluator: DatasetEvaluator):
     model.eval()
     # preds = []
     # gts = []
-    # max_tok_len = evaluator.max_class_toklen(model.llm.tokenizer)
-    max_tok_len = 32
+    max_tok_len = evaluator.max_class_toklen(model.llm.tokenizer)
     with torch.no_grad():
         for data in tqdm(loader):
             data = data.to(model.llm.device)
@@ -306,8 +312,7 @@ def run_inference(model: BaseGLM, test_loader, evaluator: DatasetEvaluator, num_
 
     # Obtain maximum token length using evaluator utility.
     # (Assuming evaluator.max_class_toklen accepts a tokenizer and returns the max token length.)
-    # max_tok_len = evaluator.max_class_toklen(model.llm.tokenizer)
-    max_tok_len = 32
+    max_tok_len = evaluator.max_class_toklen(model.llm.tokenizer)
 
     with torch.no_grad():
         for batch in test_loader:
@@ -335,6 +340,10 @@ def run_inference(model: BaseGLM, test_loader, evaluator: DatasetEvaluator, num_
 
 def main(argv):
     """Main function to run the training process."""
+    if FLAGS.num_gpus > 1:
+        local_rank = int(os.environ.get("LOCAL_RANK", 0))
+        torch.cuda.set_device(f"cuda:{local_rank}")
+
     del argv  # Unused.
 
     # Set logging level from flag

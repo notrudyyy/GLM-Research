@@ -226,3 +226,6 @@ class CLEGREvaluator(DatasetEvaluator):
         metrics["by_subgroup"] = {s: c / t for s, (c, t) in by_subgrp.items()}
 
         return metrics
+    
+    def max_class_toklen(self, llm_tokenizer) -> int:
+        return 32
