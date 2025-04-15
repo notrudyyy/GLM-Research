@@ -160,7 +160,7 @@ class CLEGREvaluator(DatasetEvaluator):
                         try:
                             return float(s_clean)
                         except ValueError:
-                            return float("nan")
+                            return float(0)
 
                 p_nums = [to_float(p) for p in preds]
                 g_nums = [to_float(g) for g in gts]
