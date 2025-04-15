@@ -20,8 +20,8 @@ FLAGS = flags.FLAGS
 
 flags.DEFINE_string("method", "tea-glm", "Method to use for training.")
 flags.DEFINE_string("root", "datasets", "Root directory for raw and processed data.")
-flags.DEFINE_string("dataset", "cora", "The dataset to use.")
-flags.DEFINE_integer("seed", 0, "The random seed.")
+flags.DEFINE_string("dataset", "pubmed", "The dataset to use.")
+flags.DEFINE_integer("seed", 42, "The random seed.")
 flags.DEFINE_integer("batch_size", 2, "Batch size for the training DataLoader.")
 flags.DEFINE_float("lr", 1e-3, "Learning rate for the optimizer.")
 flags.DEFINE_integer("epochs", 30, "Number of epochs for training with Lightning.")
@@ -63,6 +63,8 @@ flags.DEFINE_string(
     "logging_level", "INFO", "Logging level: DEBUG, INFO, WARNING, ERROR, or CRITICAL."
 )
 flags.DEFINE_string("save_dir", "models", "Directory to save the model checkpoints")
+
+flags.DEFINE_integer("samples_per_class", 35, "Number of samples per class for confusion.")
 
 
 flags.DEFINE_bool("use_wandb", True, "Whether to use Weights & Biases logging.")
@@ -232,7 +234,7 @@ def main(argv):
     test_dataset = dataset[test_idx]
 
     print(f"Test dataset size: {len(test_dataset)}")
-    confused_dataset = ConfusedDataset(test_dataset)
+    confused_dataset = ConfusedDataset(test_dataset, samples_per_class=FLAGS.samples_per_class)
 
     dataloader = DataLoader(
         confused_dataset.datalist,
