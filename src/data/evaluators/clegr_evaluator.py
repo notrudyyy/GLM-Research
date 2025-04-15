@@ -1,8 +1,7 @@
 import re
 from collections import defaultdict
 
-from sklearn.base import accuracy_score
-from sklearn.metrics import mean_absolute_error, root_mean_squared_error
+from sklearn.metrics import mean_absolute_error, root_mean_squared_error, accuracy_score
 from .evaluator import DatasetEvaluator
 
 

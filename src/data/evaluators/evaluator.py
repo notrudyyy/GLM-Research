@@ -1,4 +1,4 @@
-from sklearn.base import accuracy_score
+from sklearn.metrics import accuracy_score
 import csv
 from absl import logging
 
