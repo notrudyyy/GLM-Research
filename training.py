@@ -215,14 +215,16 @@ def main(argv):
 
     # Evaluate
     evaluator = get_evaluator(FLAGS.dataset)
-    test_accuracy = evaluate(model.model, test_loader, evaluator)
-    logging.info("Test accuracy: %.4f", test_accuracy)
+    metrics = evaluate(model.model, test_loader, evaluator)
+
+    # metrics is a dict, log it with absl
+    for key, value in metrics.items():
+        logging.info(f"{key}: {value}")
 
     # Log final metric and finish wandb run
     if wandb_logger is not None:
-        wandb.log({"test_accuracy": test_accuracy})
+        wandb_logger.log_metrics(metrics)
         wandb.finish()
-
 
 if __name__ == "__main__":
     app.run(main)
