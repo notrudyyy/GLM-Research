@@ -38,9 +38,6 @@ class TEA_GLM(BaseGLM):
         gnn = GraphSAGE(**param_dict).to(llm.device)
         # load state dict   
         
-        # check if the file exists
-        print(os.path.exists(f"{pretrain_path}_{llm_name}_model.pth"))
-        
         state_dict = torch.load(f"{pretrain_path}_{llm_name}_model.pth", weights_only=False)
         gnn.load_state_dict(state_dict)
         
