@@ -12,6 +12,7 @@ class DatasetEvaluator:
     def __init__(self):
         self.reset()
         self.raw_records = []
+        self._max_class_toklen = None
 
     def reset(self):
         self.preds = []
