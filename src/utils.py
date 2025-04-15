@@ -96,7 +96,15 @@ def create_dataloaders(
         num_workers=num_workers,
     )
     val_loader = DataLoader(
-        val_dataset, num_workers=num_workers, shuffle=False, batch_size=batch_size
+        val_dataset,
+        num_workers=num_workers,
+        shuffle=False,
+        batch_size=batch_size,
+        collate_fn=(
+            NodeDataLoaderCollator()
+            if FLAGS.dataset in ["cora", "pubmed", "cora-lp"]
+            else None
+        ),
     )
     test_loader = DataLoader(test_dataset, num_workers=num_workers, shuffle=False)
     logging.info("Data loaders created.")
