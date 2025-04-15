@@ -31,6 +31,7 @@ flags.DEFINE_integer("epochs", 10, "Number of training epochs")
 flags.DEFINE_integer("batch_size", 32, "Batch size")
 flags.DEFINE_integer("seed", 0, "Random seed")
 flags.DEFINE_bool("inference_only", False, "Whether to only run inference")
+flags.DEFINE_string("root", "datasets", "Path to dataset root.")
 
 FLAGS = flags.FLAGS
 
@@ -41,7 +42,7 @@ def main(_argv):
 
     # Load dataset
     # TODO: add a loading mechanism for different datasets
-    dataset = get_dataset(dataset_name=FLAGS.dataset)(root="datasets")
+    dataset = get_dataset(dataset_name=FLAGS.dataset)(root=FLAGS.root)
 
     split = dataset.split(seed=FLAGS.seed)
 
