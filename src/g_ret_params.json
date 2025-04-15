@@ -1,5 +1,5 @@
 {
-    "models/g-retriever/pretrain_cora": {
+    "cora": {
         "num_layers": 3,
         "input_dim": 500,
         "hidden_dim": 1024,
@@ -7,7 +7,7 @@
         "num_heads": 4,
         "task_level": "node_classification"
     },
-    "models/g-retriever/pretrain_pubmed": {
+    "pubmed": {
         "num_layers": 3,
         "input_dim": 500,
         "hidden_dim": 1024,
@@ -15,7 +15,7 @@
         "num_heads": 4,
         "task_level": "node_classification"
     },
-    "models/g-retriever/pretrain_clegr-reasoning": {
+    "clegr-fact": {
         "num_layers": 3,
         "input_dim": 768,
         "hidden_dim": 1024,
@@ -24,7 +24,7 @@
         "task_level": "node_classification",
         "edge_dim": 768
     },
-    "models/g-retriever/pretrain_clegr-reasoning": {
+    "clegr-reasoning": {
         "num_layers": 3,
         "input_dim": 768,
         "hidden_dim": 1024,
