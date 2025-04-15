@@ -1,7 +1,7 @@
 from src.data.evaluators.evaluator import DatasetEvaluator
 
 
-class CoraEvaluator(DatasetEvaluator):
+class ExplaGraphsEvaluator(DatasetEvaluator):
     def __init__(self):
         super().__init__()
         self.class_names = ["support", "counter"]
