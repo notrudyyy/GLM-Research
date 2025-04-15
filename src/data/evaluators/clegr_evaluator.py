@@ -1,24 +1,15 @@
-from collections import defaultdict
 import re
+from collections import defaultdict
 
-# —— aggregate metrics ——
-from sklearn.metrics import (
-    accuracy_score,
-    mean_absolute_error,
-    root_mean_squared_error,
-    jaccard_score,
-    f1_score,
-)
-
-
+from sklearn.base import accuracy_score
+from sklearn.metrics import mean_absolute_error, root_mean_squared_error
 from .evaluator import DatasetEvaluator
 
 
 class CLEGREvaluator(DatasetEvaluator):
     def __init__(self):
-        # store one record per example
+        super().__init__()
         self.records = []
-        # dispatch table: maps question_type (or subgroup) → evaluation fn
         self.scorers = {
             # fact‑based
             "StationPropertyCleanliness": self.exact_match,
@@ -59,23 +50,57 @@ class CLEGREvaluator(DatasetEvaluator):
             "StationSameLine": self.boolean_match,
         }
 
-    def __call__(self, data_obj, llm_output: str):
+    def normalize(self, s: str) -> str:
+        return re.sub(r"[^\w\s]", "", s).lower().strip()
+
+    def parse_list(self, s: str):
+        items = re.split(r"[;,]\s*", s.strip())
+        return [self.normalize(x) for x in items if x]
+
+    def exact_match(self, p, g):
+        return self.normalize(p) == self.normalize(g)
+
+    def boolean_match(self, p, g):
+        p_, g_ = self.normalize(p), self.normalize(g)
+        yes, no = {"yes", "true"}, {"no", "false"}
+        if g_ in yes:
+            return p_ in yes
+        if g_ in no:
+            return p_ in no
+        return p_ == g_
+
+    def numeric_match(self, p, g):
+        try:
+            return float(p) == float(g)
+        except:
+            p2 = re.sub(r"[^\d\.\-]", "", p)
+            g2 = re.sub(r"[^\d\.\-]", "", g)
+            try:
+                return float(p2) == float(g2)
+            except:
+                return False
+
+    def list_match(self, p, g):
+        return set(self.parse_list(p)) == set(self.parse_list(g))
+
+    def __call__(self, data_obj, llm_output):
         """
-        Collect one prediction + ground truth.
-        data_obj must have:
-          - .label (str)
-          - .question_type (str)
-          - .question_group (str)
-          - .question_subgroup (str)
-        llm_output is the raw string answer from the model.
+        data_obj must have .label, .question_type, .question_group, .question_subgroup
+        llm_output is the raw string.
+        Returns True/False for this example.
         """
         pred = llm_output.strip()
         gt = data_obj.label[0].strip()
         qtype = data_obj.question_type[0]
-
         scorer = self.scorers.get(qtype, self.exact_match)
         correct = scorer(pred, gt)
+        
+        self.add_raw(pred, gt)
 
+        # register for overall accuracy:
+        self.add(int(correct), 1)
+
+        # keep full record if you want to break down later:
         self.records.append(
             {
                 "pred": pred,
@@ -87,49 +112,6 @@ class CLEGREvaluator(DatasetEvaluator):
             }
         )
         return correct
-
-    # —— normalization helpers ——
-    def normalize(self, s: str) -> str:
-        return re.sub(r"[^\w\s]", "", s).lower().strip()
-
-    def parse_list(self, s: str):
-        # split on commas or semicolons
-        items = re.split(r"[;,]\s*", s.strip())
-        return [self.normalize(x) for x in items if x]
-
-    # —— scorer functions ——
-    def exact_match(self, pred: str, gt: str) -> bool:
-        return self.normalize(pred) == self.normalize(gt)
-
-    def boolean_match(self, pred: str, gt: str) -> bool:
-        p = self.normalize(pred)
-        g = self.normalize(gt)
-        # allow yes/no, true/false
-        yes = {"yes", "true"}
-        no = {"no", "false"}
-        if g in yes:
-            return p in yes
-        if g in no:
-            return p in no
-        # fallback to exact
-        return p == g
-
-    def numeric_match(self, pred: str, gt: str) -> bool:
-        try:
-            return float(pred) == float(gt)
-        except ValueError:
-            # strip non‑digits and retry
-            p = re.sub(r"[^\d\-\.]", "", pred)
-            g = re.sub(r"[^\d\-\.]", "", gt)
-            try:
-                return float(p) == float(g)
-            except ValueError:
-                return False
-
-    def list_match(self, pred: str, gt: str) -> bool:
-        p_list = set(self.parse_list(pred))
-        g_list = set(self.parse_list(gt))
-        return p_list == g_list
 
     def compute_metrics(self):
         """
@@ -226,6 +208,3 @@ class CLEGREvaluator(DatasetEvaluator):
         metrics["by_subgroup"] = {s: c / t for s, (c, t) in by_subgrp.items()}
 
         return metrics
-    
-    def max_class_toklen(self, llm_tokenizer) -> int:
-        return 32
