@@ -54,6 +54,13 @@ class GRetriever(BaseGLM):
         n_gnn_toks: int = 1,
         pretrain_path: str = None,
     ) -> None:
+        with open(f"src/g_ret_params.json", "r") as f:
+            try:
+                param_dict = json.load(f)[pretrain_path]
+            except KeyError:
+                raise KeyError(
+                    f"Pretrain path {pretrain_path} not found in g_ret_params.json"
+                )
 
         if use_lora:
             from peft import (
@@ -77,15 +84,7 @@ class GRetriever(BaseGLM):
             )
             self.llm_generator = get_peft_model(self.llm_generator, config)
 
-        gnn = GAT(
-            num_layers=3,
-            input_dim=768,
-            hidden_dim=1024,
-            output_dim=1024,
-            num_heads=4,
-            task_level="graph_classification",
-            edge_dim=768,
-        )
+        gnn = GAT(**param_dict).to(llm.device)
         
         super().__init__(llm, gnn, use_lora, projector_out_channels, n_gnn_toks)
 
