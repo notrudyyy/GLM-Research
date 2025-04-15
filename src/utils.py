@@ -20,6 +20,8 @@ from src.data import NodeDataLoaderCollator, get_dataset
 
 FLAGS = flags.FLAGS
 
+llm_name_map = json.load(open("src/llm_name_map.json", "r"))
+
 
 ### DATASET UTILITIES ###
 def load_dataset(root: str) -> BaseDataset:
@@ -143,7 +145,7 @@ def initialize_model(lr: float) -> pl.LightningModule:
 
     # Initialize LLM with specified parameters from flags
     llm = LLM(
-        model_name=FLAGS.llm_model_name,
+        model_name=llm_name_map[FLAGS.llm_model_name],
         num_params=llm_num_params,
     )
     remove_hook_from_module(llm, recurse=True)
