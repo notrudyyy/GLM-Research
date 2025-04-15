@@ -25,6 +25,9 @@ class DatasetEvaluator:
         """Register one example (pred, gt)."""
         self.preds.append(pred)
         self.gts.append(gt)
+        
+    def max_class_toklen(self, llm_tokenizer=None) -> int:
+        return 32
 
     def compute_metrics(self):
         """By default: simple accuracy."""
