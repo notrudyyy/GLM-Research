@@ -9,7 +9,8 @@ import lightning as pl
 
 
 # Import project modules
-from src.data import BaseDataset, get_dataset
+from src.data import get_dataset
+from src.data.base import BaseDataset
 from src.data.collators import NodeDataLoaderCollator
 from src.data.evaluators.evaluator import DatasetEvaluator
 from src.models.glm.base import BaseGLM
