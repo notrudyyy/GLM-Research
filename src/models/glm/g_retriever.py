@@ -54,12 +54,13 @@ class GRetriever(BaseGLM):
         n_gnn_toks: int = 1,
         pretrain_path: str = None,
     ) -> None:
+        dataset_name = pretrain_path.split("pretrain_")[1].split("_seed_")[0]
         with open(f"src/g_ret_params.json", "r") as f:
             try:
-                param_dict = json.load(f)[pretrain_path]
+                param_dict = json.load(f)[dataset_name]
             except KeyError:
                 raise KeyError(
-                    f"Pretrain path {pretrain_path} not found in g_ret_params.json"
+                    f"Dataset {dataset_name} not found in g_ret_params.json"
                 )
 
         if use_lora:
