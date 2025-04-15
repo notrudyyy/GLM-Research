@@ -129,7 +129,12 @@ def evaluate(model: BaseGLM, loader, evaluator: DatasetEvaluator):
     logging.info("Evaluating on %d samples", num_samples)
 
     with torch.no_grad():
-        for data in tqdm(loader, desc="Evaluating", total=num_samples):
+        for i, data in tqdm(enumerate(loader), desc="Evaluating", total=num_samples):
+            
+            # break if max_samples is reached
+            if i >= num_samples:
+                break
+            
             data = data.to(model.llm.device)
             out_seq = model.inference(data, max_out_tokens=max_tok_len)[0]
             evaluator(data, out_seq)
