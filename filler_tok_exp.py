@@ -27,8 +27,8 @@ FLAGS = flags.FLAGS
 
 flags.DEFINE_string("method", "tea-glm", "Method to use for training.")
 flags.DEFINE_string("root", "datasets", "Root directory for raw and processed data.")
-flags.DEFINE_string("dataset", "cora", "The dataset to use.")
-flags.DEFINE_integer("seed", 0, "The random seed.")
+flags.DEFINE_string("dataset", "pubmed", "The dataset to use.")
+flags.DEFINE_integer("seed", 42, "The random seed.")
 flags.DEFINE_float("lr", 1e-3, "Learning rate for the optimizer.")
 flags.DEFINE_integer("batch_size", 2, "Batch size for training and evaluation.")
 flags.DEFINE_bool(
@@ -72,7 +72,7 @@ flags.DEFINE_float(
 
 # wandb-related flags
 flags.DEFINE_bool("use_wandb", True, "Enable Weights & Biases logging.")
-flags.DEFINE_string("wandb_project", "glm-proj", "wandb project name.")
+flags.DEFINE_string("wandb_project", "filler-tok-exp", "wandb project name.")
 flags.DEFINE_string("wandb_entity", None, "wandb team or user name.")
 flags.DEFINE_enum(
     "wandb_mode", "online", ["online", "offline", "disabled"], "wandb mode."
@@ -185,8 +185,11 @@ def evaluate(
     gts = []
     max_tok_len = evaluator.max_class_toklen(model.llm.tokenizer)
 
+    count= 0
     with torch.no_grad():
         for data in tqdm(loader):
+            if count > 1000:
+                break
             data = data.to(model.llm.device)
             out_seq = model.inference(
                 data, max_out_tokens=max_tok_len, modifier=modifier
@@ -194,6 +197,8 @@ def evaluate(
             label = data.label
             preds.extend(out_seq)
             gts.extend(label)
+            
+            count += 1
 
     accuracy = evaluator(preds, gts)
 
