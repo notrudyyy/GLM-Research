@@ -64,7 +64,7 @@ flags.DEFINE_bool("evaluate", False, "Whether to only evaluate the model.")
 
 # wandb-related flags
 flags.DEFINE_bool("use_wandb", True, "Enable Weights & Biases logging.")
-flags.DEFINE_string("wandb_project", "filler-tok-exp", "wandb project name.")
+flags.DEFINE_string("wandb_project", "training-glms", "wandb project name.")
 flags.DEFINE_string("wandb_entity", None, "wandb team or user name.")
 flags.DEFINE_enum(
     "wandb_mode", "online", ["online", "offline", "disabled"], "wandb mode."
