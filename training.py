@@ -48,9 +48,7 @@ flags.DEFINE_string("strategy", "ddp", "Training strategy (e.g., 'ddp', 'fsdp').
 flags.DEFINE_integer("gnn_hidden_channels", 64, "Number of hidden channels in the GNN.")
 flags.DEFINE_integer("gnn_num_layers", 2, "Number of layers in the GNN.")
 flags.DEFINE_integer("n_gnn_toks", 10, "Number of GNN tokens to pass to the LLM.")
-flags.DEFINE_string(
-    "llm_model_name", "phi-3.5", "Name of the LLM model to use."
-)
+flags.DEFINE_string("llm_model_name", "phi-3.5", "Name of the LLM model to use.")
 flags.DEFINE_string(
     "llm_params_file",
     "src/llm_params.json",
@@ -61,6 +59,7 @@ flags.DEFINE_string(
 )
 flags.DEFINE_string("save_dir", "models", "Directory to save the model checkpoints.")
 flags.DEFINE_bool("evaluate", False, "Whether to only evaluate the model.")
+flags.DEFINE_integer("max_samples", -1, "Maximum number of samples to test on.")
 
 # wandb-related flags
 flags.DEFINE_bool("use_wandb", True, "Enable Weights & Biases logging.")
@@ -121,8 +120,16 @@ def evaluate(model: BaseGLM, loader, evaluator: DatasetEvaluator):
     # preds = []
     # gts = []
     max_tok_len = evaluator.max_class_toklen(model.llm.tokenizer)
+
+    num_samples = (
+        min(len(loader.dataset), FLAGS.max_samples)
+        if FLAGS.max_samples > 0
+        else len(loader.dataset)
+    )
+    logging.info("Evaluating on %d samples", num_samples)
+
     with torch.no_grad():
-        for data in tqdm(loader):
+        for data in tqdm(loader, desc="Evaluating", total=num_samples):
             data = data.to(model.llm.device)
             out_seq = model.inference(data, max_out_tokens=max_tok_len)[0]
             evaluator(data, out_seq)
@@ -225,6 +232,7 @@ def main(argv):
     if wandb_logger is not None:
         wandb_logger.log_metrics(metrics)
         wandb.finish()
+
 
 if __name__ == "__main__":
     app.run(main)
