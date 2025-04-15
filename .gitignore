@@ -16,7 +16,7 @@ __pycache__/
 
 /explanation_plots
 /explanations
-
+/explanation_tools/plotting.ipynb
 /wandb/
 
 /datasets/
