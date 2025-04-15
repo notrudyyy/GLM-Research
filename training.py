@@ -193,7 +193,7 @@ def main(argv):
     model = initialize_model(FLAGS.lr)
 
     # Train
-    if not FLAGS.evaluate_only:
+    if not FLAGS.evaluate:
         if FLAGS.use_lightning:
             train_with_lightning(
                 model, train_loader, val_loader, FLAGS.epochs, wandb_logger
