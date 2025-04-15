@@ -193,7 +193,7 @@ def main(argv):
     model = initialize_model(FLAGS.lr)
 
     # Train
-    if not FLAGS.evaluate:
+    if not FLAGS.evaluate and FLAGS.method != "llm-only":
         if FLAGS.use_lightning:
             train_with_lightning(
                 model, train_loader, val_loader, FLAGS.epochs, wandb_logger
@@ -207,7 +207,7 @@ def main(argv):
             lr=FLAGS.lr,
         )
     except Exception as e:
-        if FLAGS.method == "llm_only":
+        if FLAGS.method == "llm-only":
             logging.info("Loading LLM only model. No checkpoint found.")
         else:
             logging.error("Error loading model checkpoint: %s", e)
