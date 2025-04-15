@@ -49,7 +49,7 @@ flags.DEFINE_integer("gnn_hidden_channels", 64, "Number of hidden channels in th
 flags.DEFINE_integer("gnn_num_layers", 2, "Number of layers in the GNN.")
 flags.DEFINE_integer("n_gnn_toks", 10, "Number of GNN tokens to pass to the LLM.")
 flags.DEFINE_string(
-    "llm_model_name", "microsoft/Phi-3.5-mini-instruct", "Name of the LLM model to use."
+    "llm_model_name", "phi-3.5", "Name of the LLM model to use."
 )
 flags.DEFINE_string(
     "llm_params_file",

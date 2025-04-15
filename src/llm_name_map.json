@@ -1,0 +1,4 @@
+{
+    "phi-3.5": "microsoft/Phi-3.5-mini-instruct",
+    "llama-3-8b": "meta-llama/Meta-Llama-3-8B-Instruct"
+}
