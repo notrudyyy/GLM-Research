@@ -15,7 +15,7 @@
         "num_heads": 4,
         "task_level": "node_classification"
     },
-    "clegr-fact": {
+    "clegr-facts": {
         "num_layers": 3,
         "input_dim": 768,
         "hidden_dim": 1024,
