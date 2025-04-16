@@ -18,6 +18,8 @@ from ._teaglm.dataloader import NodeNegativeLoader
 from ._teaglm.loss.contrastive_loss import ContrastiveLoss, GraceLoss
 from ._teaglm.get_pc import get_pc
 
+llm_name_map = json.load(open("src/llm_name_map.json", "r"))
+
 class TEAGLMTrainer(GNNTrainer):
     def __init__(
         self,
@@ -70,7 +72,7 @@ class TEAGLMTrainer(GNNTrainer):
             Data(x=g.x.to(device), edge_index=g.edge_index.to(device)) for g in self.dataset
         ]
 
-        llm_name = self.FLAGS.llm_model_name
+        llm_name = llm_name_map[self.FLAGS.llm_model_name]
         llm_str, all_principal_component = get_pc(llm_name, datasets_root=self.datasets_root)
         self.llm_str = llm_str
         self.all_principal_component = all_principal_component.to(device, dtype=torch.float)
