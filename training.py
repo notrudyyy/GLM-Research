@@ -93,21 +93,13 @@ def train_with_lightning(
         )
         raise FileExistsError(f"Checkpoint exists: {ckpt_path}")
 
-    early_stop_callback = EarlyStopping(
-        monitor="val_loss",
-        min_delta=1e-4,
-        patience=5,
-        mode="min",
-        strict=True,
-    )
-
     trainer = pl.Trainer(
         max_epochs=epochs,
         log_every_n_steps=100,
         accelerator=FLAGS.accelerator,
         devices=FLAGS.num_gpus,
         strategy=strategy,
-        callbacks=[checkpoint_callback, early_stop_callback],
+        callbacks=[checkpoint_callback],
         logger=wandb_logger,
         min_epochs=15,
     )
