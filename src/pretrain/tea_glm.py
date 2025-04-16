@@ -66,7 +66,9 @@ class TEAGLMTrainer(GNNTrainer):
             self.train_id = self.dataset.x
             self.dataset = [self.dataset]
 
-        self.dataset = [g.to(device, 'x', 'edge_index') for g in self.dataset]
+        self.dataset = [
+            Data(x=g.x.to(device), edge_index=g.edge_index.to(device)) for g in self.dataset
+        ]
 
         llm_name = self.FLAGS.llm_model_name
         llm_str, all_principal_component = get_pc(llm_name, datasets_root=self.datasets_root)

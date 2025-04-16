@@ -133,8 +133,8 @@ class PubMedDataset(BaseDataset):
         ]
 
         QUESTION = (
-            "Answer the following question: Which subcategory does this paper belong to? "
-            "Please only output the most likely answer from the following subcategories and nothing else: " +
+            "Answer the following question: Which category does this paper belong to? "
+            "Please only output the most likely answer from the following categories directly and nothing else: " +
             ", ".join(class_names) + ".\nAnswer: "
         )
 
