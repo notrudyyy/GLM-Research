@@ -1,5 +1,4 @@
 import torch
-import argparse
 import numpy as np
 from tqdm import tqdm
 import pickle
