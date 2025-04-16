@@ -40,7 +40,7 @@ def get_args():
                         help="Draw images of the first few generated graphs (saved to output dir)")
 
     # --- Parse Arguments ---
-    args = parser.parse_args()
+    args = parser.parse_args(args=[])
 
     # --- Post-processing/Validation ---
     if args.tiny and args.small:
