@@ -68,21 +68,21 @@ function test_batch_size() {
     # Adjust flags (e.g., --epochs 1) as needed for a quick test run.
     python pretrain.py \
         --llm_model_name "${llm}" \
-        --save_dir "/scratch/$USER/models" \
+        --save_dir /scratch/$USER/models \
         --root ~/datasets \
         --dataset "${dataset}" \
         --method "${method}" \
-        --seed 0 \
+        --seed 0
     python training.py \
         --llm_model_name "${llm}" \
-        --save_dir "/scratch/$USER/models" \
+        --save_dir /scratch/$USER/models \
         --root ~/datasets \
         --dataset "${dataset}" \
         --method "${method}" \
         --seed 0 \
         --num_gpus 1 \
         --batch_size "${batch_size}" \
-        --epochs 1 \
+        --epochs 1
 
     return $?
 }
