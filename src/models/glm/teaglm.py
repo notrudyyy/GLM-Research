@@ -83,8 +83,11 @@ class TEA_GLM(BaseGLM):
         for i in range(len(data.question)):
             tempcon = ""
             if context is not None:
-                for key, value in context.items():
-                    tempcon += key + ": " + value[i] + "\n"
+                if type(context) == dict:
+                    for key, value in context.items():
+                        tempcon += key + ": " + value[i] + "\n"
+                elif type(context) == str:
+                    tempcon = context
             con.append(tempcon)
             
 
