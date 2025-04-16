@@ -77,7 +77,7 @@ for seed in "\${SEEDS[@]}"; do
             > "${log_dir}/train_${dataset}_${llm}_${method}_\${seed}_${batch_size}.txt" 2>&1
     else
         # Run pretrain.py then training.py.
-        python pretrain.py --llm_model_name "${llm}" --save_dir "${model_dir}" --root ~/datasets --dataset "${dataset}" --method "${method}" --seed "\${seed}" --num_gpus 2 \
+        python pretrain.py --llm_model_name "${llm}" --save_dir "${model_dir}" --root ~/datasets --dataset "${dataset}" --method "${method}" --seed "\${seed}" \
             > "${log_dir}/pretrain_${dataset}_${llm}_${method}_\${seed}_${batch_size}.txt" 2>&1
 
         python training.py --llm_model_name "${llm}" --save_dir "${model_dir}" --root ~/datasets --dataset "${dataset}" --method "${method}" --seed "\${seed}" --num_gpus 2 --epochs 50 --batch_size ${batch_size} \
