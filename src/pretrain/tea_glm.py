@@ -30,7 +30,7 @@ class TEAGLMTrainer(GNNTrainer):
     ):
         
         # Hardcoded TEA-GLM hyperparameters (defaults)
-        self.num_epochs = 70 if task_level == "node" else 2
+        self.num_epochs = 70 if task_level == "node" else 1
         self.num_layers = 2
         self.num_negs = 0
         self.patience = 10
