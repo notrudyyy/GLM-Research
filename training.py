@@ -101,7 +101,6 @@ def train_with_lightning(
         strategy=strategy,
         callbacks=[checkpoint_callback],
         logger=wandb_logger,
-        min_epochs=15,
     )
     trainer.fit(model=model, train_dataloaders=train_loader, val_dataloaders=val_loader)
     logging.info("Training with Lightning completed.")
