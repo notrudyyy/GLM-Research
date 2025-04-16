@@ -73,6 +73,14 @@ function test_batch_size() {
         --dataset "${dataset}" \
         --method "${method}" \
         --seed 0 \
+        > /dev/null 2>&1
+    python training.py \
+        --llm_model_name "${llm}" \
+        --save_dir "/scratch/$USER/models" \
+        --root ~/datasets \
+        --dataset "${dataset}" \
+        --method "${method}" \
+        --seed 0 \
         --num_gpus 1 \
         --batch_size "${batch_size}" \
         --epochs 1 \
