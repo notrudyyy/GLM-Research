@@ -255,7 +255,7 @@ def main(argv):
     )
     # log each metric separately
     for metric, value in metrics.items():
-        logging.info("%s: %.4f", metric, value)
+        logging.info(str(metric) + ": " + str(value))
 
 
 
