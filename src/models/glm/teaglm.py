@@ -134,13 +134,16 @@ class TEA_GLM(BaseGLM):
         if isinstance(node_id, list):
             x = x.view(1, -1, x.shape[-1])
         xs = [hi.squeeze(0) for hi in x.split(1, dim=0)]
-        # Convert context dict to a string, if provided.
+        # convert context to text from dict
         con = []
         for i in range(len(data.question)):
             tempcon = ""
             if context is not None:
-                for key, value in context.items():
-                    tempcon += key + ": " + value[i] + "\n"
+                if type(context) == dict:
+                    for key, value in context.items():
+                        tempcon += key + ": " + value[i] + "\n"
+                elif type(context) == str:
+                    tempcon = context
             con.append(tempcon)
         # Ensure that the number of graph tokens aligns with the batch.
         batch_unique = data.batch.unique()
