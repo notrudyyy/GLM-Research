@@ -224,7 +224,7 @@ def main(argv):
     checkpoint_path = os.path.join(
         FLAGS.save_dir,
         FLAGS.method,
-        f"projector_{FLAGS.source_dataset}_seed_{FLAGS.seed}.ckpt",
+        f"projector_{FLAGS.llm_model_name}_{FLAGS.source_dataset}_seed_{FLAGS.seed}.ckpt",
     )
     if not os.path.exists(checkpoint_path):
         logging.error("Checkpoint not found at %s", checkpoint_path)
