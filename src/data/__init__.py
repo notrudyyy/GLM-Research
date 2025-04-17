@@ -3,6 +3,7 @@ from .pubmed import PubMedDataset
 from .expla_graphs import ExplaGraphsDataset
 from .web_qsp import WebQSPDataset, CWQDataset
 from .coralp import CoraLinkPredictionDataset
+from .computers import ComputersDataset
 from .clegr import CLEGRFactsDataset, CLEGRReasoningDataset
 
 from .collators import NodeDataLoaderCollator
@@ -17,6 +18,7 @@ def get_dataset(dataset_name: str):
         "cora-lp": CoraLinkPredictionDataset,
         "clegr-facts": CLEGRFactsDataset,
         "clegr-reasoning": CLEGRReasoningDataset,
+        "computers": ComputersDataset,
     }
     
     if dataset_name not in mapper:
