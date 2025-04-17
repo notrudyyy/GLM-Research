@@ -7,10 +7,9 @@
 # Usage: bash submit_jobs_by_combination.sh
 
 # Define combinations
-DATASETS=("cora" "pubmed" "clegr-facts")
+DATASETS=("cora" "clegr-facts" "computers" "clegr-reasoning")
 LLMS=("phi-3.5" "llama-3-8b")
 METHODS=("tea-glm" "g-retriever")
-SEEDS=(0 42 1918 2004 2024)
 
 # Create directories for logs and models if they don't exist
 log_dir=~/logs
@@ -22,9 +21,9 @@ mkdir -p "${model_dir}"
 for dataset in "${DATASETS[@]}"; do
     # Set batch size based on dataset type.
     if [[ "$dataset" == "clegr-facts" || "$dataset" == "clegr-reasoning" ]]; then
-        batch_size=32
+        batch_size=64
     else
-        batch_size=4
+        batch_size=8
     fi
 
     for llm in "${LLMS[@]}"; do
@@ -38,14 +37,15 @@ for dataset in "${DATASETS[@]}"; do
 #SBATCH --time=72:00:00
 #SBATCH --nodes=1
 #SBATCH --ntasks-per-node=1
-#SBATCH --cpus-per-task=40
-#SBATCH --gres=gpu:a100:2
-#SBATCH --constraint=a100_80gb
-#SBATCH --partition=gpu
+#SBATCH --cpus-per-task=20
+#SBATCH --gres=gpu:h200:2
+#SBATCH --constraint=h200
+#SBATCH --partition=dedicated
 #SBATCH -J ${job_name}
 #SBATCH --mail-user=anirudh.vempati@students.iiit.ac.in
 #SBATCH --mail-type=BEGIN,END,FAIL
 #SBATCH --account=sds-rcnode-1
+#SBATCH --reservation=sds-rcnode-1
 
 # Load required modules
 module load cuda/12.2.2
@@ -73,16 +73,28 @@ for seed in "\${SEEDS[@]}"; do
     
     if [[ "${method}" == "g-retriever" ]]; then
         # For g-retriever, only run training.py.
-        python training.py --llm_model_name "${llm}" --save_dir "${model_dir}" --root ~/datasets --dataset "${dataset}" --method "${method}" --seed "\${seed}" --num_gpus 2 --epochs 50 --batch_size ${batch_size} \
+        python training.py --num_workers 20 --llm_model_name "${llm}" --save_dir "${model_dir}" --root ~/datasets --dataset "${dataset}" --method "${method}" --seed "\${seed}" --num_gpus 2 --epochs 50 --batch_size ${batch_size} \
             > "${log_dir}/train_${dataset}_${llm}_${method}_\${seed}_${batch_size}.txt" 2>&1
     else
         # Run pretrain.py then training.py.
         python pretrain.py --llm_model_name "${llm}" --save_dir "${model_dir}" --root ~/datasets --dataset "${dataset}" --method "${method}" --seed "\${seed}" \
             > "${log_dir}/pretrain_${dataset}_${llm}_${method}_\${seed}_${batch_size}.txt" 2>&1
 
-        python training.py --llm_model_name "${llm}" --save_dir "${model_dir}" --root ~/datasets --dataset "${dataset}" --method "${method}" --seed "\${seed}" --num_gpus 2 --epochs 50 --batch_size ${batch_size} \
+        python training.py --num_workers 20 --llm_model_name "${llm}" --save_dir "${model_dir}" --root ~/datasets --dataset "${dataset}" --method "${method}" --seed "\${seed}" --num_gpus 2 --epochs 50 --batch_size ${batch_size} \
             > "${log_dir}/train_${dataset}_${llm}_${method}_\${seed}_${batch_size}.txt" 2>&1
     fi
+
+    python training.py --num_workers 20 --evaluate --llm_model_name "${llm}" --save_dir "${model_dir}" --root ~/datasets --dataset "${dataset}" --method "${method}" --seed "\${seed}" --num_gpus 1 \
+        > "${log_dir}/evaluate_${dataset}_${llm}_${method}_\${seed}_${batch_size}.txt" 2>&1
+    
+    python filler_tok_exp.py --num_workers 20 --llm_model_name "${llm}" --save_dir "${model_dir}" --root ~/datasets --dataset "${dataset}" --method "${method}" --seed "\${seed}" --num_gpus 1 --modifier graph \
+        > "${log_dir}/fillertokgraph_${dataset}_${llm}_${method}_\${seed}_${batch_size}.txt" 2>&1
+    
+    python filler_tok_exp.py --num_workers 20 --llm_model_name "${llm}" --save_dir "${model_dir}" --root ~/datasets --dataset "${dataset}" --method "${method}" --seed "\${seed}" --num_gpus 1 --modifier context \
+        > "${log_dir}/fillertoktext_${dataset}_${llm}_${method}_\${seed}_${batch_size}.txt" 2>&1
+    
+    python mutual_info_conflict.py --num_workers 20 --llm_model_name "${llm}" --save_dir "${model_dir}" --root ~/datasets --dataset "${dataset}" --method "${method}" --seed "\${seed}" --num_gpus 1  \
+        > "${log_dir}/mutualinfo_${dataset}_${llm}_${method}_\${seed}_${batch_size}.txt" 2>&1
 done
 
 echo "Job ${job_name} completed."
