@@ -201,32 +201,33 @@ def main(argv):
             train_with_lightning(
                 model, train_loader, val_loader, FLAGS.epochs, wandb_logger
             )
-
-    # Load best checkpoint for evaluation
-    try:
-        model = get_glm_lightning_module(FLAGS.method).load_from_checkpoint(
-            f"{FLAGS.save_dir}/{FLAGS.method}/projector_{FLAGS.llm_model_name}_{FLAGS.dataset}_seed_{FLAGS.seed}.ckpt",
-            model=model.model,
-            lr=FLAGS.lr,
-        )
-    except Exception as e:
-        if FLAGS.method == "llm-only":
-            logging.info("Loading LLM only model. No checkpoint found.")
-        else:
-            logging.error("Error loading model checkpoint: %s", e)
-            return
-
-    # Evaluate
-    evaluator = get_evaluator(FLAGS.dataset)
-    metrics = evaluate(model.model, test_loader, evaluator)
-
-    # metrics is a dict, log it with absl
-    for key, value in metrics.items():
-        logging.info(f"{key}: {value}")
-
+    else:
+        # Load best checkpoint for evaluation
+        try:
+            model = get_glm_lightning_module(FLAGS.method).load_from_checkpoint(
+                f"{FLAGS.save_dir}/{FLAGS.method}/projector_{FLAGS.llm_model_name}_{FLAGS.dataset}_seed_{FLAGS.seed}.ckpt",
+                model=model.model,
+                lr=FLAGS.lr,
+            )
+        except Exception as e:
+            if FLAGS.method == "llm-only":
+                logging.info("Loading LLM only model. No checkpoint found.")
+            else:
+                logging.error("Error loading model checkpoint: %s", e)
+                return
+    
+        # Evaluate
+        evaluator = get_evaluator(FLAGS.dataset)
+        metrics = evaluate(model.model, test_loader, evaluator)
+    
+        # metrics is a dict, log it with absl
+        for key, value in metrics.items():
+            logging.info(f"{key}: {value}")
+    
     # Log final metric and finish wandb run
     if wandb_logger is not None:
-        wandb_logger.log_metrics(metrics)
+        if FLAGS.evaluate or FLAGS.method == "llm-only":
+            wandb_logger.log_metrics(metrics)
         wandb.finish()
 
 
