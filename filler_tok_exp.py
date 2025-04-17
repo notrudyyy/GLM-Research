@@ -4,6 +4,7 @@ from typing import Optional
 import torch
 import lightning as pl
 import wandb
+from lightning.pytorch.loggers import WandbLogger
 from torch_geometric.loader import DataLoader
 from tqdm import tqdm
 from absl import app, flags, logging
@@ -174,54 +175,35 @@ def initialize_model(lr: float) -> pl.LightningModule:
     return model
 
 
-def evaluate(
-    model: BaseGLM,
-    loader,
-    evaluator: DatasetEvaluator,
-    modifier: Optional[Modifier] = None,
-):
+def evaluate(model: BaseGLM, loader, evaluator: DatasetEvaluator):
     model.eval()
-    preds = []
-    gts = []
+    # preds = []
+    # gts = []
     max_tok_len = evaluator.max_class_toklen(model.llm.tokenizer)
 
-    count= 0
+    num_samples = (
+        min(len(loader.dataset), FLAGS.max_samples)
+        if FLAGS.max_samples > 0
+        else len(loader.dataset)
+    )
+    logging.info("Evaluating on %d samples", num_samples)
+
     with torch.no_grad():
-        for data in tqdm(loader):
-            if count > 1000:
-                break
-            data = data.to(model.llm.device)
-            out_seq = model.inference(
-                data, max_out_tokens=max_tok_len, modifier=modifier
-            )
-            label = data.label
-            preds.extend(out_seq)
-            gts.extend(label)
+        for i, data in tqdm(enumerate(loader), desc="Evaluating", total=num_samples):
             
-            count += 1
+            # break if max_samples is reached
+            if i >= num_samples:
+                break
+            
+            data = data.to(model.llm.device)
+            out_seq = model.inference(data, max_out_tokens=max_tok_len)[0]
+            evaluator(data, out_seq)
 
-    accuracy = evaluator(preds, gts)
+    metrics = evaluator.compute_metrics()
 
-    # Log to wandb
-    if wandb.run is not None:
-        wandb.log(
-            {
-                "accuracy": accuracy,
-            }
-        )
+    evaluator.log_raw()
 
-    # Save to CSV
-    os.makedirs("logs", exist_ok=True)
-    with open("logs/default_output.csv", "w") as f:
-        writer = csv.writer(f)
-        writer.writerow(["Ground Truth", "Prediction"])
-        for gt, pred in zip(evaluator.gts, evaluator.preds):
-            writer.writerow([gt, pred])
-
-    if wandb.run is not None:
-        wandb.save("logs/default_output.csv")
-
-    return accuracy
+    return metrics
 
 
 def main(argv):
@@ -232,13 +214,17 @@ def main(argv):
         raise ValueError("Invalid log level: %s" % FLAGS.logging_level)
     logging.set_verbosity(numeric_level)
 
+    # Initialize WandbLogger if enabled
+    wandb_logger = None
     if FLAGS.use_wandb and FLAGS.wandb_mode != "disabled":
-        wandb.init(
+        wandb_logger = WandbLogger(
             project=FLAGS.wandb_project,
             entity=FLAGS.wandb_entity,
-            config=FLAGS.flag_values_dict(),
-            mode=FLAGS.wandb_mode,
             name=f"{FLAGS.method}_{FLAGS.dataset}_{FLAGS.llm_model_name}_seed{FLAGS.seed}_trial{FLAGS.trial}_{FLAGS.modifier}_frac_{FLAGS.modify_fraction}",
+            config=FLAGS.flag_values_dict(),
+            log_model=True,
+            save_dir=FLAGS.save_dir,
+            mode=FLAGS.wandb_mode,
         )
 
     torch.set_float32_matmul_precision("high")
@@ -305,12 +291,16 @@ def main(argv):
         modifier = None
     logging.info("Using modifier: %s", modifier)
 
-    test_accuracy = evaluate(model.model, test_loader, evaluator, modifier=modifier)
-    logging.info("Test accuracy with modifier: %.4f", test_accuracy)
+    metrics = evaluate(model.model, test_loader, evaluator, modifier=modifier)
+    
+    # Log final metric and finish wandb run
+    for key, value in metrics.items():
+        logging.info(f"{key}: {value}")
 
-    if FLAGS.use_wandb and wandb.run is not None:
+    # Log final metric and finish wandb run
+    if wandb_logger is not None:
+        wandb_logger.log_metrics(metrics)
         wandb.finish()
-
 
 if __name__ == "__main__":
     app.run(main)

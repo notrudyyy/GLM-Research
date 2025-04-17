@@ -6,6 +6,7 @@ from torch_geometric.data import Data
 from torch_geometric.loader import DataLoader
 from tqdm import tqdm
 from absl import app, flags, logging
+from lightning.pytorch.loggers import WandbLogger
 
 # Import project modules
 from src.data.evaluators import get_evaluator, DatasetEvaluator
@@ -64,7 +65,9 @@ flags.DEFINE_string(
 )
 flags.DEFINE_string("save_dir", "models", "Directory to save the model checkpoints")
 
-flags.DEFINE_integer("samples_per_class", 35, "Number of samples per class for confusion.")
+flags.DEFINE_integer(
+    "samples_per_class", 35, "Number of samples per class for confusion."
+)
 
 
 flags.DEFINE_bool("use_wandb", True, "Whether to use Weights & Biases logging.")
@@ -207,26 +210,27 @@ def run_inference(
     print(f"Followed context label: {context_pct*100:.2f}%")
     print(f"Followed neither: {neither_pct*100:.2f}%")
 
-    # Log to wandb
-    wandb.log(
-        {
-            "graph_pct": graph_pct,
-            "text_pct": context_pct,
-            "neither_pct": neither_pct,
-        }
-    )
+    return {
+        "graph_pct": graph_pct,
+        "text_pct": context_pct,
+        "neither_pct": neither_pct,
+    }
 
 
 # ----------- Main ----------------
 def main(argv):
     # Initialize wandb if enabled
+
+    wandb_logger = None
     if FLAGS.use_wandb and FLAGS.wandb_mode != "disabled":
-        wandb.init(
+        wandb_logger = WandbLogger(
             project=FLAGS.wandb_project,
             entity=FLAGS.wandb_entity,
+            name=f"{FLAGS.method}_{FLAGS.dataset}_{FLAGS.llm_model_name}_seed{FLAGS.seed}_trial{FLAGS.trial}_{FLAGS.modifier}_frac_{FLAGS.modify_fraction}",
             config=FLAGS.flag_values_dict(),
+            log_model=True,
+            save_dir=FLAGS.save_dir,
             mode=FLAGS.wandb_mode,
-            name=f"{FLAGS.method}_{FLAGS.dataset}_{FLAGS.llm_model_name}_seed{FLAGS.seed}_trial{FLAGS.trial}",
         )
 
     dataset = get_dataset(FLAGS.dataset)(root=FLAGS.root)
@@ -234,7 +238,9 @@ def main(argv):
     test_dataset = dataset[test_idx]
 
     print(f"Test dataset size: {len(test_dataset)}")
-    confused_dataset = ConfusedDataset(test_dataset, samples_per_class=FLAGS.samples_per_class)
+    confused_dataset = ConfusedDataset(
+        test_dataset, samples_per_class=FLAGS.samples_per_class
+    )
 
     dataloader = DataLoader(
         confused_dataset.datalist,
@@ -252,10 +258,13 @@ def main(argv):
     )
 
     evaluator = get_evaluator(FLAGS.dataset)
-    run_inference(model.model, dataloader, evaluator)
+    metrics = run_inference(model.model, dataloader, evaluator)
 
     # Finish wandb run if initialized
     if FLAGS.use_wandb and FLAGS.wandb_mode != "disabled":
+        # log
+        wandb_logger.log_metrics(metrics)
+        
         wandb.finish()
 
 
