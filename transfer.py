@@ -1,4 +1,5 @@
 import csv
+import json
 import os
 from typing import Optional
 import torch
@@ -48,9 +49,7 @@ flags.DEFINE_string(
     "ddp",
     "Training strategy (e.g., 'ddp', 'fsdp'). Currently, only 'ddp' is implemented.",
 )
-flags.DEFINE_string(
-    "llm_model_name", "microsoft/Phi-3.5-mini-instruct", "Name of the LLM model to use."
-)
+flags.DEFINE_string("llm_model_name", "phi-3.5", "Name of the LLM model to use.")
 flags.DEFINE_string(
     "llm_params_file",
     "src/llm_params.json",
@@ -60,6 +59,9 @@ flags.DEFINE_integer("n_gnn_toks", 10, "Number of GNN tokens to pass to the LLM.
 flags.DEFINE_string(
     "logging_level", "INFO", "Logging level: DEBUG, INFO, WARNING, ERROR, or CRITICAL."
 )
+flags.DEFINE_integer("max_samples", -1, "Maximum number of samples to evaluate (-1 for all).")
+
+llm_name_map = json.load(open("src/llm_name_map.json", "r"))
 
 
 def load_target_dataset(root: str, dataset_name: str):
@@ -113,27 +115,35 @@ def create_test_dataloader(test_dataset):
     return test_loader
 
 
-def evaluate(model: BaseGLM, loader, evaluator: DatasetEvaluator, modifier: Optional[Modifier] = None):
+def evaluate(model: BaseGLM, loader, evaluator: DatasetEvaluator):
     model.eval()
-    preds = []
-    gts = []
+    # preds = []
+    # gts = []
     max_tok_len = evaluator.max_class_toklen(model.llm.tokenizer)
-    count = 0
-    with torch.no_grad():
-        for data in tqdm(loader):
-            if count == 500:
-                break
-            count += 1
-            data = data.to(model.llm.device)
-            out_seq = model.inference(data, max_out_tokens=max_tok_len, modifier=modifier)
-            label = data.label            
-            preds.extend(out_seq)
-            gts.extend(label)
 
-    accuracy = evaluator(preds, gts)
-    for p, g in zip(preds, gts):
-        logging.info("Prediction: %s, Ground truth: %s", p, g)
-    return accuracy
+    num_samples = (
+        min(len(loader.dataset), FLAGS.max_samples)
+        if FLAGS.max_samples > 0
+        else len(loader.dataset)
+    )
+    logging.info("Evaluating on %d samples", num_samples)
+
+    with torch.no_grad():
+        for i, data in tqdm(enumerate(loader), desc="Evaluating", total=num_samples):
+
+            # break if max_samples is reached
+            if i >= num_samples:
+                break
+
+            data = data.to(model.llm.device)
+            out_seq = model.inference(data, max_out_tokens=max_tok_len)[0]
+            evaluator(data, out_seq)
+
+    metrics = evaluator.compute_metrics()
+
+    evaluator.log_raw()
+
+    return metrics
 
 
 def load_glm_for_zero_shot():
@@ -159,7 +169,7 @@ def load_glm_for_zero_shot():
 
     # Initialize LLM with specified parameters.
     llm = LLM(
-        model_name=FLAGS.llm_model_name,
+        model_name=llm_name_map[FLAGS.llm_model_name],
         num_params=llm_num_params,
     )
     remove_hook_from_module(llm, recurse=True)
@@ -200,7 +210,9 @@ def main(argv):
 
     # Load target dataset for zero-shot evaluation.
     try:
-        target_dataset = load_target_dataset(root=FLAGS.target_root, dataset_name=FLAGS.target_dataset)
+        target_dataset = load_target_dataset(
+            root=FLAGS.target_root, dataset_name=FLAGS.target_dataset
+        )
     except Exception as e:
         logging.error("Failed to load target dataset: %s", e)
         return
@@ -231,17 +243,20 @@ def main(argv):
 
     # Initialize evaluator. Change evaluator if your target dataset requires a different one.
     evaluator = get_evaluator(dataset_name=FLAGS.target_dataset)
-    
+
     # modifier = GraphEmbModifier()
-    modifier = ContextModifier("abcd")
+    # modifier = ContextModifier("abcd")
 
     # Evaluate the model on the target dataset (zero-shot).
-    test_accuracy = evaluate(model_module.model, test_loader, evaluator, modifier)
+    metrics = evaluate(model_module.model, test_loader, evaluator)
     logging.info(
-        "Zero-shot transfer test accuracy on dataset '%s': %.4f",
-        FLAGS.target_dataset,
-        test_accuracy,
+        "Zero-shot transfer test accuracy on dataset '%s':",
+        FLAGS.target_dataset
     )
+    # log each metric separately
+    for metric, value in metrics.items():
+        logging.info("%s: %.4f", metric, value)
+
 
 
 if __name__ == "__main__":
