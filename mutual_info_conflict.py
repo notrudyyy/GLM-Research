@@ -14,7 +14,7 @@ from src.models.llm.llm_wrapper import LLM
 from src.models.glm.base import BaseGLM
 from src.models import get_glm, get_glm_lightning_module
 from src.data import get_dataset
-from src.utils import remove_hook_from_module, load_llm_params
+from src.utils import initialize_model, remove_hook_from_module, load_llm_params
 
 # Define command-line flags
 FLAGS = flags.FLAGS
@@ -22,7 +22,7 @@ FLAGS = flags.FLAGS
 flags.DEFINE_string("method", "tea-glm", "Method to use for training.")
 flags.DEFINE_string("root", "datasets", "Root directory for raw and processed data.")
 flags.DEFINE_string("dataset", "pubmed", "The dataset to use.")
-flags.DEFINE_integer("seed", 42, "The random seed.")
+flags.DEFINE_integer("seed", 0, "The random seed.")
 flags.DEFINE_integer("batch_size", 2, "Batch size for the training DataLoader.")
 flags.DEFINE_float("lr", 1e-3, "Learning rate for the optimizer.")
 flags.DEFINE_integer("epochs", 30, "Number of epochs for training with Lightning.")
@@ -53,7 +53,7 @@ flags.DEFINE_integer("gnn_hidden_channels", 64, "Number of hidden channels in th
 flags.DEFINE_integer("gnn_num_layers", 2, "Number of layers in the GNN.")
 flags.DEFINE_integer("n_gnn_toks", 10, "Number of GNN tokens to pass to the LLM.")
 flags.DEFINE_string(
-    "llm_model_name", "microsoft/Phi-3.5-mini-instruct", "Name of the LLM model to use."
+    "llm_model_name", "phi-3.5", "Name of the LLM model to use."
 )
 flags.DEFINE_string(
     "llm_params_file",
@@ -143,36 +143,6 @@ class ConfusedDataset:
             self.datalist.append(new_sample)
 
 
-# ----------- Model Initialization ----------------
-def initialize_model(lr: float) -> pl.LightningModule:
-    llm_params = load_llm_params(FLAGS.llm_params_file)
-    if FLAGS.llm_model_name not in llm_params:
-        logging.error("LLM model name '%s' not found.", FLAGS.llm_model_name)
-        raise ValueError(f"LLM model name '{FLAGS.llm_model_name}' not found.")
-
-    llm = LLM(
-        model_name=FLAGS.llm_model_name,
-        num_params=llm_params[FLAGS.llm_model_name],
-    )
-    remove_hook_from_module(llm, recurse=True)
-
-    glm = get_glm(method=FLAGS.method)(
-        llm=llm,
-        projector_out_channels=llm.llm.config.hidden_size,
-        n_gnn_toks=FLAGS.n_gnn_toks,
-        pretrain_path=f"{FLAGS.save_dir}/{FLAGS.method}/pretrain_{FLAGS.dataset}_seed_{FLAGS.seed}",
-    )
-
-    for param in glm.llm.parameters():
-        param.requires_grad = False
-    for param in glm.gnn.parameters():
-        param.requires_grad = False
-
-    model = get_glm_lightning_module(method=FLAGS.method)(model=glm, lr=lr)
-    assert isinstance(model, pl.LightningModule)
-    return model
-
-
 # ----------- Inference ----------------
 def run_inference(
     model: BaseGLM, test_loader, evaluator: DatasetEvaluator, num_samples: int = 5
@@ -226,7 +196,7 @@ def main(argv):
         wandb_logger = WandbLogger(
             project=FLAGS.wandb_project,
             entity=FLAGS.wandb_entity,
-            name=f"{FLAGS.method}_{FLAGS.dataset}_{FLAGS.llm_model_name}_seed{FLAGS.seed}_trial{FLAGS.trial}_{FLAGS.modifier}_frac_{FLAGS.modify_fraction}",
+            name=f"{FLAGS.method}_{FLAGS.dataset}_{FLAGS.llm_model_name}_seed{FLAGS.seed}_trial{FLAGS.trial}",
             config=FLAGS.flag_values_dict(),
             log_model=True,
             save_dir=FLAGS.save_dir,
@@ -252,7 +222,7 @@ def main(argv):
     model = initialize_model(FLAGS.lr)
 
     model = get_glm_lightning_module(FLAGS.method).load_from_checkpoint(
-        f"{FLAGS.save_dir}/{FLAGS.method}/projector_{FLAGS.dataset}_seed_{FLAGS.seed}.ckpt",
+        f"{FLAGS.save_dir}/{FLAGS.method}/projector_{FLAGS.llm_model_name}_{FLAGS.dataset}_seed_{FLAGS.seed}.ckpt",
         model=model.model,
         lr=FLAGS.lr,
     )
