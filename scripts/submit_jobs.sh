@@ -26,6 +26,10 @@ for dataset in "${DATASETS[@]}"; do
         batch_size=8
     fi
 
+    if [[ "$dataset" == "computers" ]]; then
+        batch_size=4
+    fi
+
     for llm in "${LLMS[@]}"; do
         for method in "${METHODS[@]}"; do
             # Create a unique job name for the combination.
