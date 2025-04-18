@@ -36,7 +36,7 @@ for dataset in "${DATASETS[@]}"; do
 #!/bin/bash
 #SBATCH --time=72:00:00
 #SBATCH --nodes=1
-#SBATCH --ntasks-per-node=2
+#SBATCH --ntasks-per-node=2       # keep 2 tasks so Lightning sees 2 GPUs
 #SBATCH --cpus-per-task=20
 #SBATCH --gres=gpu:h200:2
 #SBATCH --constraint=h200
@@ -69,32 +69,108 @@ cd ~/main_pipeline
 # Loop over all seeds
 SEEDS=(0 42 1918 2004 2024)
 for seed in "\${SEEDS[@]}"; do
-    echo "Running combination: dataset=${dataset}, llm_model=${llm}, method=${method}, seed=\${seed}, batch_size=${batch_size}"
+    echo "Running: dataset=${dataset}, llm_model=${llm}, method=${method}, seed=\${seed}, batch_size=${batch_size}"
     
     if [[ "${method}" == "g-retriever" ]]; then
-        # For g-retriever, only run training.py.
-        srun python training.py --num_workers 20 --llm_model_name "${llm}" --save_dir "${model_dir}" --root ~/datasets --dataset "${dataset}" --method "${method}" --seed "\${seed}" --num_gpus 2 --epochs 50 --batch_size ${batch_size} \
-            > "${log_dir}/train_${dataset}_${llm}_${method}_\${seed}_${batch_size}.txt" 2>&1
+        # ---- g-retriever: only training ----
+        srun --exclusive \
+             --ntasks=2 --cpus-per-task=20 --gres=gpu:h200:2 \
+             python training.py \
+               --num_workers 20 \
+               --llm_model_name "${llm}" \
+               --save_dir "${model_dir}" \
+               --root ~/datasets \
+               --dataset "${dataset}" \
+               --method "${method}" \
+               --seed "\${seed}" \
+               --num_gpus 2 \
+               --epochs 50 \
+               --batch_size ${batch_size} \
+          > "${log_dir}/train_${dataset}_${llm}_${method}_\${seed}_${batch_size}.txt" 2>&1
     else
-        # Run pretrain.py then training.py.
-        python pretrain.py --llm_model_name "${llm}" --save_dir "${model_dir}" --root ~/datasets --dataset "${dataset}" --method "${method}" --seed "\${seed}" \
-            > "${log_dir}/pretrain_${dataset}_${llm}_${method}_\${seed}_${batch_size}.txt" 2>&1
+        # ---- tea-glm: pretrain ----
+        srun --exclusive \
+             --ntasks=1 --cpus-per-task=20 --gres=gpu:h200:1 \
+             python pretrain.py \
+               --llm_model_name "${llm}" \
+               --save_dir "${model_dir}" \
+               --root ~/datasets \
+               --dataset "${dataset}" \
+               --method "${method}" \
+               --seed "\${seed}" \
+          > "${log_dir}/pretrain_${dataset}_${llm}_${method}_\${seed}_${batch_size}.txt" 2>&1
 
-        srun python training.py --num_workers 20 --llm_model_name "${llm}" --save_dir "${model_dir}" --root ~/datasets --dataset "${dataset}" --method "${method}" --seed "\${seed}" --num_gpus 2 --epochs 50 --batch_size ${batch_size} \
-            > "${log_dir}/train_${dataset}_${llm}_${method}_\${seed}_${batch_size}.txt" 2>&1
+        # ---- tea-glm: training ----
+        srun --exclusive \
+             --ntasks=2 --cpus-per-task=20 --gres=gpu:h200:2 \
+             python training.py \
+               --num_workers 20 \
+               --llm_model_name "${llm}" \
+               --save_dir "${model_dir}" \
+               --root ~/datasets \
+               --dataset "${dataset}" \
+               --method "${method}" \
+               --seed "\${seed}" \
+               --num_gpus 2 \
+               --epochs 50 \
+               --batch_size ${batch_size} \
+          > "${log_dir}/train_${dataset}_${llm}_${method}_\${seed}_${batch_size}.txt" 2>&1
     fi
 
-    python training.py --num_workers 20 --evaluate --llm_model_name "${llm}" --save_dir "${model_dir}" --root ~/datasets --dataset "${dataset}" --method "${method}" --seed "\${seed}" --num_gpus 1 \
-        > "${log_dir}/evaluate_${dataset}_${llm}_${method}_\${seed}_${batch_size}.txt" 2>&1
-    
-    python filler_tok_exp.py --num_workers 20 --llm_model_name "${llm}" --save_dir "${model_dir}" --root ~/datasets --dataset "${dataset}" --method "${method}" --seed "\${seed}" --num_gpus 1 --modifier graph \
-        > "${log_dir}/fillertokgraph_${dataset}_${llm}_${method}_\${seed}_${batch_size}.txt" 2>&1
-    
-    python filler_tok_exp.py --num_workers 20 --llm_model_name "${llm}" --save_dir "${model_dir}" --root ~/datasets --dataset "${dataset}" --method "${method}" --seed "\${seed}" --num_gpus 1 --modifier context \
-        > "${log_dir}/fillertoktext_${dataset}_${llm}_${method}_\${seed}_${batch_size}.txt" 2>&1
-    
-    python mutual_info_conflict.py --num_workers 20 --llm_model_name "${llm}" --save_dir "${model_dir}" --root ~/datasets --dataset "${dataset}" --method "${method}" --seed "\${seed}" --num_gpus 1  \
-        > "${log_dir}/mutualinfo_${dataset}_${llm}_${method}_\${seed}_${batch_size}.txt" 2>&1
+    # ---- evaluation ----
+    srun --exclusive \
+         --ntasks=1 --cpus-per-task=20 --gres=gpu:h200:1 \
+         python training.py --evaluate \
+           --num_workers 20 \
+           --llm_model_name "${llm}" \
+           --save_dir "${model_dir}" \
+           --root ~/datasets \
+           --dataset "${dataset}" \
+           --method "${method}" \
+           --seed "\${seed}" \
+      > "${log_dir}/evaluate_${dataset}_${llm}_${method}_\${seed}_${batch_size}.txt" 2>&1
+
+    # ---- filler_tok (graph) ----
+    # srun --exclusive \
+    #      --ntasks=1 --cpus-per-task=20 --gres=gpu:h200:1 \
+    #      python filler_tok_exp.py \
+    #        --num_workers 20 \
+    #        --llm_model_name "${llm}" \
+    #        --save_dir "${model_dir}" \
+    #        --root ~/datasets \
+    #        --dataset "${dataset}" \
+    #        --method "${method}" \
+    #        --seed "\${seed}" \
+    #        --modifier graph \
+    #   > "${log_dir}/fillertokgraph_${dataset}_${llm}_${method}_\${seed}_${batch_size}.txt" 2>&1
+
+    # ---- filler_tok (context) ----
+    # srun --exclusive \
+    #      --ntasks=1 --cpus-per-task=20 --gres=gpu:h200:1 \
+    #      python filler_tok_exp.py \
+    #        --num_workers 20 \
+    #        --llm_model_name "${llm}" \
+    #        --save_dir "${model_dir}" \
+    #        --root ~/datasets \
+    #        --dataset "${dataset}" \
+    #        --method "${method}" \
+    #        --seed "\${seed}" \
+    #        --modifier context \
+    #   > "${log_dir}/fillertoktext_${dataset}_${llm}_${method}_\${seed}_${batch_size}.txt" 2>&1
+
+    # ---- mutual info ----
+    # srun --exclusive \
+    #      --ntasks=1 --cpus-per-task=20 --gres=gpu:h200:1 \
+    #      python mutual_info_conflict.py \
+    #        --num_workers 20 \
+    #        --llm_model_name "${llm}" \
+    #        --save_dir "${model_dir}" \
+    #        --root ~/datasets \
+    #        --dataset "${dataset}" \
+    #        --method "${method}" \
+    #        --seed "\${seed}" \
+    #   > "${log_dir}/mutualinfo_${dataset}_${llm}_${method}_\${seed}_${batch_size}.txt" 2>&1
+
 done
 
 echo "Job ${job_name} completed."
