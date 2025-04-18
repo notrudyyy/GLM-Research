@@ -77,15 +77,29 @@ def train_with_lightning(
     """Trains the model using PyTorch Lightning, with optional wandb logging."""
     # Determine strategy based on flags
     strategy = None
+    effective_devices = "auto" # Default to auto
     if FLAGS.strategy.lower() == "ddp" and FLAGS.num_gpus > 1 and FLAGS.accelerator == "gpu":
-        # Use DDPStrategy only if multiple GPUs are requested on a GPU accelerator
         strategy = DDPStrategy(find_unused_parameters=False) # find_unused_parameters might need tuning
-        logging.info(f"Using DDP strategy with {FLAGS.num_gpus} GPUs.")
-    elif FLAGS.strategy.lower() != "auto":
-        logging.warning(f"Strategy '{FLAGS.strategy}' requested but conditions not met (num_gpus={FLAGS.num_gpus}, accelerator={FLAGS.accelerator}). Falling back to 'auto'.")
+        logging.info(f"Using DDP strategy with {FLAGS.num_gpus} GPUs per node.")
+        # --- MODIFICATION: Let DDP manage devices ---
+        # When using DDP strategy under SLURM/torchrun, each process targets one device typically.
+        # 'auto' lets Lightning figure this out based on local rank and env vars.
+        effective_devices = "auto"
+        # Alternatively, explicitly set devices=1 if each process handles one GPU
+        # effective_devices = 1
+        # -------------------------------------------
+    elif FLAGS.num_gpus == 1 and FLAGS.accelerator == "gpu":
+         logging.info("Using single GPU.")
+         strategy = "auto" # Let PL handle single device
+         effective_devices = 1 # Explicitly request 1 device
+    elif FLAGS.accelerator == "cpu":
+        logging.info("Using CPU.")
         strategy = "auto"
+        effective_devices = "auto" # Usually 1 for CPU
     else:
-         strategy = "auto" # Default or explicitly chosen 'auto'
+        logging.warning(f"Strategy '{FLAGS.strategy}' or device configuration might be suboptimal (num_gpus={FLAGS.num_gpus}, accelerator={FLAGS.accelerator}). Using 'auto' strategy and devices.")
+        strategy = "auto"
+        effective_devices = "auto"
 
     checkpoint_callback = ModelCheckpoint(
         dirpath=f"{FLAGS.save_dir}/{FLAGS.method}/",
@@ -102,7 +116,7 @@ def train_with_lightning(
         max_epochs=epochs,
         log_every_n_steps=100,
         accelerator=FLAGS.accelerator,
-        devices=FLAGS.num_gpus if FLAGS.accelerator == "gpu" else "auto", # Use num_gpus if GPU is accelerator
+        devices=effective_devices,
         num_nodes=1,
         strategy=strategy,
         callbacks=[checkpoint_callback],
