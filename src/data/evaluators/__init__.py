@@ -3,6 +3,7 @@ from .cora_evaluator import CoraEvaluator
 from .pubmed_evaluator import PubMedEvaluator
 from .expla_evaluator import ExplaGraphsEvaluator
 from .clegr_evaluator import CLEGREvaluator
+from .computers_evaluator import ComputersEvaluator
 
 def get_evaluator(dataset_name: str) -> DatasetEvaluator:
     mapper = {
@@ -11,6 +12,7 @@ def get_evaluator(dataset_name: str) -> DatasetEvaluator:
         "expla_graphs": ExplaGraphsEvaluator,
         "clegr-facts": CLEGREvaluator,
         "clegr-reasoning": CLEGREvaluator,
+        "computers": ComputersEvaluator,
     }
 
     if dataset_name not in mapper:
