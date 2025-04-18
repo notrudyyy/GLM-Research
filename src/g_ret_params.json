@@ -32,5 +32,13 @@
         "num_heads": 4,
         "task_level": "node_classification",
         "edge_dim": 768
+    },
+    "computers": {
+        "num_layers": 3,
+        "input_dim": 768,
+        "hidden_dim": 1024,
+        "output_dim": 1024,
+        "num_heads": 4,
+        "task_level": "node_classification"
     }
 }
