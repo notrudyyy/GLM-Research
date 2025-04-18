@@ -40,6 +40,9 @@ class DatasetEvaluator:
         """
         Log the raw LLM output and the ground truth to a CSV file.
         """
+        # ensure the logs directory exists
+        import os
+        os.makedirs("logs", exist_ok=True)
         with open("logs/output.csv", "w"):
             writer = csv.writer(open("logs/output.csv", "w"))
             writer.writerow(["Prediction", "Ground Truth"])
