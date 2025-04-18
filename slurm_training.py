@@ -84,7 +84,7 @@ def train_with_lightning(
         # --- MODIFICATION: Let DDP manage devices ---
         # When using DDP strategy under SLURM/torchrun, each process targets one device typically.
         # 'auto' lets Lightning figure this out based on local rank and env vars.
-        effective_devices = "auto"
+        effective_devices = FLAGS.num_gpus
         # Alternatively, explicitly set devices=1 if each process handles one GPU
         # effective_devices = 1
         # -------------------------------------------
