@@ -1,4 +1,5 @@
-import json
+import csv
+import io
 from typing import Dict, List, Any, Optional
 import uuid
 import networkx as nx
@@ -217,38 +218,48 @@ class GraphSpec:
         if not edge_attr.nelement() and edge_index.shape[1] != 0:
             raise ValueError(f"Shape mismatch: edge_attr {edge_attr.shape} vs edge_index {edge_index.shape}")
 
-        # --- Build structured context as JSON ---
-        context = {"nodes": [], "edges": []}
+        # Create CSV buffers
+        nodes_csv = io.StringIO()
+        edges_csv = io.StringIO()
+
+        # Write nodes CSV
+        node_writer = csv.writer(nodes_csv)
+        node_writer.writerow(["id", "name", "disabled_access", "has_rail", "architecture", "cleanliness", "music", "size"])
         for node in node_list:
-            context["nodes"].append({
-                "id": node_id_to_idx[node.id],
-                "name": getattr(node, "name", None),
-                "attributes": {
-                    "disabled_access": node.disabled_access,
-                    "has_rail": node.has_rail,
-                    "architecture": node.architecture,
-                    "cleanliness": node.cleanliness,
-                    "music": node.music,
-                    "size": node.size
-                }
-            })
+            node_writer.writerow([
+                node_id_to_idx[node.id],
+                getattr(node, "name", None),
+                node.disabled_access,
+                node.has_rail,
+                node.architecture,
+                node.cleanliness,
+                node.music,
+                node.size
+            ])
+
+        # Write edges CSV
+        edge_writer = csv.writer(edges_csv)
+        edge_writer.writerow(["source_id", "target_id", "line_color", "line_stroke", "has_aircon", "built"])
         for edge in self.edges:
-            edge_info = {
-                "source_id": node_id_to_idx[edge.station1],
-                "target_id": node_id_to_idx[edge.station2],
-                "attributes": {
-                    "line_color": edge.line_color,
-                    "line_stroke": edge.line_stroke
-                }
-            }
             line = self.lines.get(edge.line_id)
-            if line:
-                edge_info["attributes"].update({
-                    "has_aircon": line.has_aircon,
-                    "built":      line.built
-                })
-            context["edges"].append(edge_info)
-        context_str = json.dumps(context, indent=2)
+            edge_writer.writerow([
+                node_id_to_idx[edge.station1],
+                node_id_to_idx[edge.station2],
+                edge.line_color,
+                edge.line_stroke,
+                getattr(line, "has_aircon", None) if line else None,
+                getattr(line, "built", None) if line else None
+            ])
+
+        # Combine into one string
+        combined_csv = (
+            "--- Nodes ---\n" + nodes_csv.getvalue() +
+            "\n--- Edges ---\n" + edges_csv.getvalue()
+        )
+
+        # Close buffers
+        nodes_csv.close()
+        edges_csv.close()
 
         # --- Build node_texts and edge_texts for BERT ---
         node_texts = []
@@ -292,7 +303,7 @@ class GraphSpec:
         data = Data(x=x, edge_index=edge_index, edge_attr=edge_attr)
         data.graph_id    = self.id
         data.node_ids    = list(node_id_to_idx.keys())
-        data.context     = context_str
+        data.context     = combined_csv
         data.node_texts  = node_texts
         data.edge_texts  = edge_texts
 
