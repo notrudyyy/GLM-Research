@@ -7,9 +7,12 @@
 # Usage: bash submit_jobs_by_combination.sh
 
 # Define combinations
-DATASETS=("computers" "clegr-facts" "clegr-reasoning" "cora")
-LLMS=("llama-3-8b" "phi-3.5")
-METHODS=("tea-glm" "g-retriever")
+# DATASETS=("computers" "clegr-facts" "clegr-reasoning" "cora")
+# LLMS=("llama-3-8b" "phi-3.5")
+# METHODS=("tea-glm" "g-retriever")
+DATASETS=("computers")
+LLMS=("llama-3-8b")
+METHODS=("g-retriever")
 
 # Create directories for logs and models if they don't exist
 log_dir=~/logs
@@ -27,7 +30,7 @@ for dataset in "${DATASETS[@]}"; do
     fi
 
     if [[ "$dataset" == "computers" ]]; then
-        batch_size=4
+        batch_size=2
     fi
 
     for llm in "${LLMS[@]}"; do
