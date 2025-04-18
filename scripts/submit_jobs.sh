@@ -105,7 +105,7 @@ for seed in "\${SEEDS[@]}"; do
         # Use srun to launch 2 tasks (processes) for DDP training.
         # Lightning's DDP strategy will automatically use SLURM env vars (SLURM_PROCID, SLURM_LOCALID)
         # --num_gpus 2 tells the script how many GPUs are involved *on this node*
-        srun --export=ALL --nodes=1 --ntasks=2 --cpus-per-task=\${SLURM_CPUS_PER_TASK} --gpus-per-task=1 python training.py \
+        srun --export=ALL --nodes=1 --ntasks=2 --cpus-per-task=\${SLURM_CPUS_PER_TASK} --gpus-per-task=1 python slurm_training.py \
                --strategy ddp \
                --accelerator gpu \
                --num_workers 10 \
@@ -146,7 +146,7 @@ for seed in "\${SEEDS[@]}"; do
         # ---- tea-glm: training ----
         echo "Starting tea-glm DDP training (Seed: \${seed})..."
         # Use srun to launch 2 tasks for DDP training
-        srun --export=ALL --nodes=1 --ntasks=2 --cpus-per-task=\${SLURM_CPUS_PER_TASK} --gpus-per-task=1 python training.py \
+        srun --export=ALL --nodes=1 --ntasks=2 --cpus-per-task=\${SLURM_CPUS_PER_TASK} --gpus-per-task=1 python slurm_training.py \
                --strategy ddp \
                --accelerator gpu \
                --num_workers 10 \
@@ -173,7 +173,7 @@ for seed in "\${SEEDS[@]}"; do
     echo "Starting evaluation (Seed: \${seed})..."
     # Evaluation runs on 1 GPU, so request 1 task and 1 GPU via gres
     srun --export=ALL --exclusive \
-         --nodes=1 --ntasks=1 --cpus-per-task=\${SLURM_CPUS_PER_TASK} --gpus-per-task=1 python training.py --evaluate \
+         --nodes=1 --ntasks=1 --cpus-per-task=\${SLURM_CPUS_PER_TASK} --gpus-per-task=1 python slurm_training.py --evaluate \
            --accelerator gpu \
            --num_workers 10 \
            --llm_model_name "${llm}" \
