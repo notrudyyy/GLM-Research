@@ -7,8 +7,8 @@
 # Usage: bash submit_jobs_by_combination.sh
 
 # Define combinations
-DATASETS=("cora" "clegr-facts" "computers" "clegr-reasoning")
-LLMS=("phi-3.5" "llama-3-8b")
+DATASETS=("computers" "clegr-facts" "clegr-reasoning" "cora")
+LLMS=("llama-3-8b" "phi-3.5")
 METHODS=("tea-glm" "g-retriever")
 
 # Create directories for logs and models if they don't exist
@@ -36,7 +36,7 @@ for dataset in "${DATASETS[@]}"; do
 #!/bin/bash
 #SBATCH --time=72:00:00
 #SBATCH --nodes=1
-#SBATCH --ntasks-per-node=1
+#SBATCH --ntasks-per-node=2
 #SBATCH --cpus-per-task=20
 #SBATCH --gres=gpu:h200:2
 #SBATCH --constraint=h200
@@ -73,14 +73,14 @@ for seed in "\${SEEDS[@]}"; do
     
     if [[ "${method}" == "g-retriever" ]]; then
         # For g-retriever, only run training.py.
-        python training.py --num_workers 20 --llm_model_name "${llm}" --save_dir "${model_dir}" --root ~/datasets --dataset "${dataset}" --method "${method}" --seed "\${seed}" --num_gpus 2 --epochs 50 --batch_size ${batch_size} \
+        srun python training.py --num_workers 20 --llm_model_name "${llm}" --save_dir "${model_dir}" --root ~/datasets --dataset "${dataset}" --method "${method}" --seed "\${seed}" --num_gpus 2 --epochs 50 --batch_size ${batch_size} \
             > "${log_dir}/train_${dataset}_${llm}_${method}_\${seed}_${batch_size}.txt" 2>&1
     else
         # Run pretrain.py then training.py.
         python pretrain.py --llm_model_name "${llm}" --save_dir "${model_dir}" --root ~/datasets --dataset "${dataset}" --method "${method}" --seed "\${seed}" \
             > "${log_dir}/pretrain_${dataset}_${llm}_${method}_\${seed}_${batch_size}.txt" 2>&1
 
-        python training.py --num_workers 20 --llm_model_name "${llm}" --save_dir "${model_dir}" --root ~/datasets --dataset "${dataset}" --method "${method}" --seed "\${seed}" --num_gpus 2 --epochs 50 --batch_size ${batch_size} \
+        srun python training.py --num_workers 20 --llm_model_name "${llm}" --save_dir "${model_dir}" --root ~/datasets --dataset "${dataset}" --method "${method}" --seed "\${seed}" --num_gpus 2 --epochs 50 --batch_size ${batch_size} \
             > "${log_dir}/train_${dataset}_${llm}_${method}_\${seed}_${batch_size}.txt" 2>&1
     fi
 
