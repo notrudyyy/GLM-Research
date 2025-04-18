@@ -16,8 +16,7 @@ from src.data.evaluators.cora_evaluator import CoraEvaluator
 from src.models.llm.llm_wrapper import LLM
 from src.models.glm.base import BaseGLM
 from src.models import get_glm, get_glm_lightning_module
-from src.data import CoraDataset, NodeDataLoaderCollator, get_dataset
-from src.utils import remove_hook_from_module, load_llm_params, TimeModelCheckpoint
+from src.utils import load_dataset, split_dataset, initialize_model, create_dataloaders
 from src.modifiers import Modifier, ContextModifier, GraphEmbModifier
 
 # from pytorch_lightning.strategies import DDPStrategy
@@ -28,8 +27,8 @@ FLAGS = flags.FLAGS
 
 flags.DEFINE_string("method", "tea-glm", "Method to use for training.")
 flags.DEFINE_string("root", "datasets", "Root directory for raw and processed data.")
-flags.DEFINE_string("dataset", "pubmed", "The dataset to use.")
-flags.DEFINE_integer("seed", 42, "The random seed.")
+flags.DEFINE_string("dataset", "cora", "The dataset to use.")
+flags.DEFINE_integer("seed", 0, "The random seed.")
 flags.DEFINE_float("lr", 1e-3, "Learning rate for the optimizer.")
 flags.DEFINE_integer("batch_size", 2, "Batch size for training and evaluation.")
 flags.DEFINE_bool(
@@ -48,7 +47,7 @@ flags.DEFINE_string(
 )
 flags.DEFINE_integer("n_gnn_toks", 10, "Number of GNN tokens to pass to the LLM.")
 flags.DEFINE_string(
-    "llm_model_name", "microsoft/Phi-3.5-mini-instruct", "Name of the LLM model to use."
+    "llm_model_name", "phi-3.5", "Name of the LLM model to use."
 )
 flags.DEFINE_string(
     "llm_params_file",
@@ -70,6 +69,7 @@ flags.DEFINE_string(
 flags.DEFINE_float(
     "modify_fraction", 1.0, "Fraction of tokens or embeddings to modify."
 )
+flags.DEFINE_integer("max_samples", -1, "Maximum number of samples to evaluate.")
 
 # wandb-related flags
 flags.DEFINE_bool("use_wandb", True, "Enable Weights & Biases logging.")
@@ -78,30 +78,6 @@ flags.DEFINE_string("wandb_entity", None, "wandb team or user name.")
 flags.DEFINE_enum(
     "wandb_mode", "online", ["online", "offline", "disabled"], "wandb mode."
 )
-
-
-def load_dataset(root: str) -> CoraDataset:
-    try:
-        dataset = get_dataset(FLAGS.dataset)(root=root)
-    except AssertionError as error:
-        logging.error("Error during processing: %s", error)
-    logging.info("Dataset processing successful.")
-    return dataset
-
-
-def split_dataset(dataset, seed: int):
-    split = dataset.split(seed=seed)
-    train_dataset = [dataset[i] for i in split["train"]]
-    val_dataset = [dataset[i] for i in split["val"]]
-    test_dataset = [dataset[i] for i in split["test"]]
-    logging.info(
-        "Dataset split into train: %d, validation: %d, test: %d samples.",
-        len(train_dataset),
-        len(val_dataset),
-        len(test_dataset),
-    )
-    return train_dataset, val_dataset, test_dataset
-
 
 def get_random_filler_word(trial):
     words = {
@@ -118,64 +94,7 @@ def get_random_filler_word(trial):
     }
     return words.get(trial, "default_filler")
 
-
-def create_dataloaders(
-    train_dataset, val_dataset, test_dataset, batch_size: int, num_workers: int
-):
-    train_loader = DataLoader(
-        train_dataset,
-        batch_size=batch_size,
-        shuffle=True,
-        collate_fn=NodeDataLoaderCollator(),
-        num_workers=num_workers,
-    )
-    val_loader = DataLoader(val_dataset, shuffle=False)
-    test_loader = DataLoader(test_dataset, shuffle=False)
-    logging.info("Data loaders created.")
-    return train_loader, val_loader, test_loader
-
-
-def initialize_model(lr: float) -> pl.LightningModule:
-    llm_params = load_llm_params(FLAGS.llm_params_file)
-    if FLAGS.llm_model_name not in llm_params:
-        logging.error(
-            "LLM model name '%s' not found in parameters mapping.", FLAGS.llm_model_name
-        )
-        raise ValueError(
-            f"LLM model name '{FLAGS.llm_model_name}' not found in parameters mapping."
-        )
-
-    llm_num_params = llm_params[FLAGS.llm_model_name]
-    logging.info(
-        "Using LLM model '%s' with %s parameters.", FLAGS.llm_model_name, llm_num_params
-    )
-
-    llm = LLM(model_name=FLAGS.llm_model_name, num_params=llm_num_params)
-    remove_hook_from_module(llm, recurse=True)
-
-    glm = get_glm(method=FLAGS.method)(
-        llm=llm,
-        projector_out_channels=llm.llm.config.hidden_size,
-        n_gnn_toks=FLAGS.n_gnn_toks,
-        pretrain_path=f"{FLAGS.save_dir}/{FLAGS.method}/pretrain_{FLAGS.dataset}_seed_{FLAGS.seed}",
-    )
-
-    for param in glm.llm.parameters():
-        param.requires_grad = False
-    for param in glm.gnn.parameters():
-        param.requires_grad = False
-
-    model = get_glm_lightning_module(method=FLAGS.method)(model=glm, lr=lr)
-    logging.info("Model initialized successfully.")
-
-    assert isinstance(
-        model, pl.LightningModule
-    ), f"Model does not subclass LightningModule: {type(model).__name__}"
-    logging.info("Model initialized and LLM parameters frozen.")
-    return model
-
-
-def evaluate(model: BaseGLM, loader, evaluator: DatasetEvaluator):
+def evaluate(model: BaseGLM, loader, evaluator: DatasetEvaluator, modifier: Modifier = None):
     model.eval()
     # preds = []
     # gts = []
@@ -196,7 +115,7 @@ def evaluate(model: BaseGLM, loader, evaluator: DatasetEvaluator):
                 break
             
             data = data.to(model.llm.device)
-            out_seq = model.inference(data, max_out_tokens=max_tok_len)[0]
+            out_seq = model.inference(data, max_out_tokens=max_tok_len, modifier=modifier)[0]
             evaluator(data, out_seq)
 
     metrics = evaluator.compute_metrics()
@@ -265,7 +184,7 @@ def main(argv):
     model = initialize_model(FLAGS.lr)
 
     model = get_glm_lightning_module(FLAGS.method).load_from_checkpoint(
-        f"{FLAGS.save_dir}/{FLAGS.method}/projector_{FLAGS.dataset}_seed_{FLAGS.seed}.ckpt",
+        f"{FLAGS.save_dir}/{FLAGS.method}/projector_{FLAGS.llm_model_name}_{FLAGS.dataset}_seed_{FLAGS.seed}.ckpt",
         model=model.model,
         lr=FLAGS.lr,
     )
