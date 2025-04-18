@@ -28,6 +28,8 @@ class ComputersDataset(BaseDataset):
         )
         
         self.type = "node"
+        
+        self.LIMIT = 2000 # subsample the dataset to 10k samples
 
         self.preprocessor_llm = preprocessor_llm
 
@@ -90,9 +92,10 @@ class ComputersDataset(BaseDataset):
     def split(self, seed, split_ratio: List[float] = [0.6, 0.2, 0.2]):
         num_samples = len(self)
         indices = np.random.RandomState(seed).permutation(num_samples)
+        indices = indices[:self.LIMIT]  # Limit the number of samples to self.LIMIT
 
-        train_split = int(num_samples * split_ratio[0])
-        val_split = int(num_samples * (split_ratio[0] + split_ratio[1]))
+        train_split = int(self.LIMIT * split_ratio[0])
+        val_split = int(self.LIMIT * (split_ratio[0] + split_ratio[1]))
 
         train_indices = indices[:train_split]
         val_indices = indices[train_split:val_split]
