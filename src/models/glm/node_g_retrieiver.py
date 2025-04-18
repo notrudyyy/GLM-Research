@@ -1,4 +1,5 @@
 import json
+from absl import logging
 import os
 from typing import Optional
 import torch
@@ -54,6 +55,15 @@ class NodeGRetriever(BaseGLM):
         pretrain_path: str = None,
     ) -> None:
 
+        dataset_name = pretrain_path.split("pretrain_")[1].split("_seed_")[0]
+        with open(f"src/g_ret_params.json", "r") as f:
+            try:
+                param_dict = json.load(f)[dataset_name]
+            except KeyError:
+                raise KeyError(
+                    f"Dataset {dataset_name} not found in g_ret_params.json"
+                )
+
         if use_lora:
             from peft import (
                 LoraConfig,
@@ -76,14 +86,7 @@ class NodeGRetriever(BaseGLM):
             )
             self.llm_generator = get_peft_model(self.llm_generator, config)
 
-        gnn = GAT(
-            num_layers=2,
-            input_dim=768,
-            hidden_dim=512,
-            output_dim=512,
-            num_heads=4,
-            edge_dim=768,
-        )
+        gnn = GAT(**param_dict).to(llm.device)
         
         super().__init__(llm, gnn, use_lora, projector_out_channels, n_gnn_toks)
 
@@ -118,16 +121,18 @@ class NodeGRetriever(BaseGLM):
         context = data.context if hasattr(data, "context") else None
 
         x = self.encode_graph(data)
+        logging.debug(f"Graph encoding shape: {x.shape}")
         # filter based on node_id
         if node_id is not None:
             x = x[node_id]
-            
+        logging.debug(f"Graph encoding shape after filtering: {x.shape}")
         # add a batch dimension
         # xs = [x]
             
         x = self.projector(x)
+        logging.debug(f"Graph projection shape: {x.shape}")
         xs = [x]
-        # print(x.shape)
+        logging.debug(f"XS shape: {xs[0].shape}, XS length: {len(xs)}")
         # xs = [hi.squeeze(0) for hi in x.split(1, dim=0)]
         # print(len(xs))
         # print(xs[0].shape)
