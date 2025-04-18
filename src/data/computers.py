@@ -29,7 +29,7 @@ class ComputersDataset(BaseDataset):
         
         self.type = "node"
         
-        self.LIMIT = 2000 # subsample the dataset to 10k samples
+        self.LIMIT = 20000 # subsample the dataset to 10k samples
 
         self.preprocessor_llm = preprocessor_llm
 
