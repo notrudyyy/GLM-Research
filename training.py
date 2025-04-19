@@ -1,5 +1,6 @@
 import os
 import torch
+import torch.multiprocessing
 import lightning as pl
 from tqdm import tqdm
 from absl import app, flags, logging
@@ -139,6 +140,7 @@ def evaluate(model: BaseGLM, loader, evaluator: DatasetEvaluator):
 
 def main(argv):
     """Main function to run the training process."""
+    torch.multiprocessing.set_start_method('fork', force=True)
     if FLAGS.num_gpus > 1:
         local_rank = int(os.environ.get("LOCAL_RANK", 0))
         torch.cuda.set_device(f"cuda:{local_rank}")
