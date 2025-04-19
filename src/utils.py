@@ -3,7 +3,7 @@ import os
 import torch
 from accelerate.hooks import AlignDevicesHook
 from absl import logging, flags
-from torch_geometric.loader import DataLoader
+from torch.utils.data import DataLoader
 from tqdm import tqdm
 import lightning as pl
 
@@ -11,7 +11,6 @@ import lightning as pl
 # Import project modules
 from src.data import get_dataset
 from src.data.base import BaseDataset
-from src.data.collators import NodeDataLoaderCollator
 from src.data.evaluators.evaluator import DatasetEvaluator
 from src.models.glm.base import BaseGLM
 from src.models.llm.llm_wrapper import LLM
@@ -38,6 +37,8 @@ def load_dataset(root: str) -> BaseDataset:
     """
     try:
         dataset = get_dataset(FLAGS.dataset)(root=root)
+        if dataset.type == "node":
+            dataset.graph_data.share_memory_()
     except AssertionError as error:
         logging.error("Error during processing: %s", error)
         raise
@@ -92,10 +93,11 @@ def create_dataloaders(
         shuffle=True,
         collate_fn=(
             NodeDataLoaderCollator()
-            if FLAGS.dataset in ["cora", "pubmed", "cora-lp"]
+            if FLAGS.dataset in ["cora", "pubmed", "cora-lp", "computers"]
             else None
         ),
         num_workers=num_workers,
+        persistent_workers=True
     )
     val_loader = DataLoader(
         val_dataset,
@@ -104,11 +106,12 @@ def create_dataloaders(
         batch_size=batch_size,
         collate_fn=(
             NodeDataLoaderCollator()
-            if FLAGS.dataset in ["cora", "pubmed", "cora-lp"]
+            if FLAGS.dataset in ["cora", "pubmed", "cora-lp", "computers"]
             else None
         ),
+        persistent_workers=True
     )
-    test_loader = DataLoader(test_dataset, num_workers=num_workers, shuffle=False)
+    test_loader = DataLoader(test_dataset, num_workers=num_workers, shuffle=False, persistent_workers=True)
     logging.info("Data loaders created.")
     return train_loader, val_loader, test_loader
 
