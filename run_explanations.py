@@ -16,7 +16,7 @@ from src.models.llm.llm_wrapper import LLM, BOS, EOS_USER, PAD_TOKEN_ID, PADDING
 from explanation_tools.hooked_glm import HookedGLM, Phi3Adapter
 from explanation_tools.glm_lens import compute_decoded_prob_lens
 from src.models import get_glm, get_glm_lightning_module
-from src.utils import load_llm_params, remove_hook_from_module
+from src.utils import initialize_model
 # WandB import.
 try:
     import wandb
@@ -29,17 +29,17 @@ FLAGS = flags.FLAGS
 flags.DEFINE_string("hf_cache", "./hf_cache/", "HF cache directory.")
 flags.DEFINE_string("datasets_root", "./datasets/", "Datasets root.")
 flags.DEFINE_integer("batch_size", 1, "Batch size.")
-flags.DEFINE_string("llm_model_name", "microsoft/Phi-3.5-mini-instruct", "LLM model name.")
+flags.DEFINE_string("llm_model_name", "phi-3.5", "LLM model name.")
 flags.DEFINE_integer("n_gnn_toks", 10, "Number of GNN tokens to use.")
 flags.DEFINE_string("save_dir", "models", "Directory where model checkpoints are saved.")
 flags.DEFINE_string("method", "g-retriever", "Method to use for GLM. [glm-lite, tea-glm, g-retriever]")
 flags.DEFINE_string("dataset", "clegr-reasoning", "Dataset name. [cora, pubmed, expla_graphs, clegr-reasoning]")
 flags.DEFINE_integer("seed", 0, "Random seed.")
 flags.DEFINE_integer("gpu", 0, "GPU index to use. Set to -1 for CPU.")
-flags.DEFINE_integer("num_examples", 6, "Number of examples to run lens for.")
+flags.DEFINE_integer("num_examples", 10, "Number of examples to run lens for.")
 flags.DEFINE_integer("start_example", 0, "Starting example index to process")
 # The following classification-related flags are maintained for other modes but will not be used with clegr.
-flags.DEFINE_string("class_to_select", "case based", "Class to select for examples.")
+flags.DEFINE_string("class_to_select", "theory", "Class to select for examples.")
 flags.DEFINE_string("class_list", "", "Comma-separated list of class names to process. Overrides class_to_select if provided.")
 flags.DEFINE_float("lr", 1e-3, "Learning rate for the optimizer.")
 flags.DEFINE_string(
@@ -54,35 +54,6 @@ flags.DEFINE_enum("wandb_mode", "online", ["online", "offline", "disabled"], "wa
 flags.DEFINE_integer("trial", 1, "Trial number for run naming.")
 flags.DEFINE_string("modifier", "default", "Modifier description for run naming.")
 flags.DEFINE_float("modify_fraction", 1.0, "Modification fraction for run naming.")
-
-def initialize_model(lr: float) -> pl.LightningModule:
-    """Initializes the model and Lightning module."""
-    llm_params = load_llm_params(FLAGS.llm_params_file)
-    if FLAGS.llm_model_name not in llm_params:
-        logging.error("LLM model name '%s' not found in parameters mapping.", FLAGS.llm_model_name)
-        raise ValueError(f"LLM model name '{FLAGS.llm_model_name}' not found in parameters mapping.")
-    llm_num_params = llm_params[FLAGS.llm_model_name]
-    logging.info("Using LLM model '%s' with %s parameters.", FLAGS.llm_model_name, llm_num_params)
-    llm = LLM(
-        model_name=FLAGS.llm_model_name,
-        num_params=llm_num_params,
-    )
-    remove_hook_from_module(llm, recurse=True)
-    glm = get_glm(method=FLAGS.method)(
-        llm=llm,
-        projector_out_channels=llm.llm.config.hidden_size,
-        n_gnn_toks=FLAGS.n_gnn_toks,
-        pretrain_path=f"{FLAGS.save_dir}/{FLAGS.method}/pretrain_{FLAGS.dataset}_seed_{FLAGS.seed}",
-    )
-    # Freeze LLM and GNN parameters.
-    for param in glm.llm.parameters():
-        param.requires_grad = False
-    for param in glm.gnn.parameters():
-        param.requires_grad = False
-    model = get_glm_lightning_module(method=FLAGS.method)(model=glm, lr=lr)
-
-    logging.info("Model initialized successfully.")
-    return model
 
 def patched_encode_inputs(self, question: list, context: list = None) -> tuple:
     batch_size = len(question)
