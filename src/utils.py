@@ -97,7 +97,7 @@ def create_dataloaders(
             else None
         ),
         num_workers=num_workers,
-        persistent_workers=True
+        persistent_workers=True,
     )
     val_loader = DataLoader(
         val_dataset,
@@ -109,9 +109,19 @@ def create_dataloaders(
             if FLAGS.dataset in ["cora", "pubmed", "cora-lp", "computers"]
             else None
         ),
-        persistent_workers=True
+        persistent_workers=True,
     )
-    test_loader = DataLoader(test_dataset, num_workers=num_workers, shuffle=False, persistent_workers=True)
+    test_loader = DataLoader(
+        test_dataset,
+        num_workers=num_workers,
+        shuffle=False,
+        persistent_workers=True,
+        collate_fn=(
+            NodeDataLoaderCollator()
+            if FLAGS.dataset in ["cora", "pubmed", "cora-lp", "computers"]
+            else None
+        ),
+    )
     logging.info("Data loaders created.")
     return train_loader, val_loader, test_loader
 
