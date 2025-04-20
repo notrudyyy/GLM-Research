@@ -14,7 +14,7 @@ python run_explanations.py \
   --dataset "computers" \
   --class_list "$CLASS_LIST_COMPUTERS" \
   --save_dir /scratch/$USER/models \
-  --num_examples 2 \
+  --num_examples 51 \
   --start_example 0 \
   --method "tea-glm" \
   --seed 0 \

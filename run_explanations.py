@@ -277,7 +277,7 @@ def main(argv):
 
         # Load the model once.
         model = initialize_model(FLAGS.lr)
-        checkpoint_path = f"{FLAGS.save_dir}/{FLAGS.method}/projector_{FLAGS.dataset}_seed_{FLAGS.seed}.ckpt"
+        checkpoint_path = f"{FLAGS.save_dir}/{FLAGS.method}/projector_{FLAGS.llm_model_name}_{FLAGS.dataset}_seed_{FLAGS.seed}.ckpt"
         model = get_glm_lightning_module(method=FLAGS.method).load_from_checkpoint(
             checkpoint_path,
             model=model.model,
