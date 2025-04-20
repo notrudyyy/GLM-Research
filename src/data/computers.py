@@ -1,15 +1,11 @@
 import os
-import pickle
 from typing import Any, List
 
 import numpy as np
 import pandas as pd
 import torch
-from torch_geometric.data.data import BaseData
 
 from torch_geometric.data import Data
-from torch_geometric.datasets import Amazon
-from torch_geometric.utils import subgraph
 from tqdm import tqdm
 
 from src.data.base import BaseDataset
@@ -25,6 +21,10 @@ def stratified_subsample(data, samples_per_class=50, num_hops=3):
 
     for cls in tqdm(classes, desc="Stratified Sampling"):
         cls_nodes = (y == cls).nonzero(as_tuple=True)[0]
+        
+        # seed the random number generator for reproducibility
+        torch.manual_seed(42)
+        
         perm = torch.randperm(cls_nodes.size(0))[:samples_per_class]
         sampled_nodes.extend(cls_nodes[perm].tolist())
 
