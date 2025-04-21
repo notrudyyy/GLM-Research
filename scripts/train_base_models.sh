@@ -25,7 +25,7 @@ for dataset in "${DATASETS[@]}"; do
                 #     python pretrain.py --llm_model_name "$llm" --save_dir /scratch/$USER/models --root ~/datasets --dataset "$dataset" --method "$method" --seed "$seed" 2>&1 > $log_dir/pretrain_${dataset}_${method}_${seed}_${batch_size}.txt
                 # fi    
 
-                python training.py --llm_model_name "$llm" --wandb_mode disabled --save_dir /scratch/$USER/models --root ~/datasets --num_gpus "$NUM_GPUS" --dataset "$dataset" --method "$method" --seed "$seed" --epochs 30 --batch_size "$batch_size" 2>&1 > $log_dir/train_${dataset}_${method}_${llm}_${seed}_${batch_size}.txt
+                python training.py --llm_model_name "$llm" --save_dir /scratch/$USER/models --root ~/datasets --num_gpus "$NUM_GPUS" --dataset "$dataset" --method "$method" --seed "$seed" --epochs 30 --batch_size "$batch_size" 2>&1 > $log_dir/train_${dataset}_${method}_${llm}_${seed}_${batch_size}.txt
 
                 python training.py --evaluate --llm_model_name "$llm" --save_dir /scratch/$USER/models --root ~/datasets --num_gpus "$NUM_GPUS" --dataset "$dataset" --method "$method" --seed "$seed" --epochs 1 --batch_size "$batch_size" 2>&1 > $log_dir/eval_${dataset}_${method}_${llm}_${seed}_${batch_size}.txt
 
