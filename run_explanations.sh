@@ -17,7 +17,7 @@ python run_explanations.py \
   --num_examples 51 \
   --start_example 0 \
   --method "tea-glm" \
-  --datasets_root ~/datasets
+  --datasets_root ~/datasets \
   --seed 0 \
   --gpu 0 \
   --use_wandb True \
