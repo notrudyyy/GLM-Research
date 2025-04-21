@@ -16,9 +16,11 @@ from src.data import get_dataset
 from src.data.cora import CoraDataset
 from src.data.pubmed import PubMedDataset
 from src.data.expla_graphs import ExplaGraphsDataset
+from src.data.computers import ComputersDataset
 
 # Import GraphSAGE from your model repository.
 from src.models import GraphSAGE
+from src.models import GAT # for g-ret
 
 # -----------------------------
 # Flags configuration
@@ -41,7 +43,7 @@ flags.DEFINE_string("wandb_entity", None, "wandb team or user name.")
 flags.DEFINE_enum("wandb_mode", "online", ["online", "offline", "disabled"], "wandb mode.")
 flags.DEFINE_integer("trial", 1, "Trial number for run naming.")
 flags.DEFINE_string("probe_save_dir", "models/probes", "Place where you want to save the probe.")
-
+flags.DEFINE_string("gret_config_path","src/g_ret_params.json","the g-ret params are stored here to load the graph encoder")
 # Model configuration.
 flags.DEFINE_integer("n_gnn_toks", 10, "Number of GNN tokens to use.")
 flags.DEFINE_integer("projector_out_channels", 3072, "Output channels for the projector (per token).")
@@ -52,6 +54,66 @@ flags.DEFINE_integer("epochs", 10, "Number of epochs for training the classifier
 # -----------------------------
 # Load the graph encoder using the pretrain path from flags.
 # -----------------------------
+
+
+def load_graph_encoder_gret(device):
+    with open(FLAGS.gret_config_path, 'r') as f:
+        all_gnn_configs = json.load(f)
+    
+    gnn_params_from_json = all_gnn_configs[FLAGS.dataset]
+    logging.info(f"[g-retriever] Loaded GNN parameters for dataset '{FLAGS.dataset}': {gnn_params_from_json}")
+    
+    # Map parameters from JSON to GAT constructor arguments
+    mapped_params = {
+        'num_layers': gnn_params_from_json.get("num_layers"),
+        'input_dim': gnn_params_from_json.get("input_dim"),
+        'hidden_dim': gnn_params_from_json.get("hidden_dim"),
+        'output_dim': gnn_params_from_json.get("output_dim"),
+        'num_heads': gnn_params_from_json.get("num_heads"),
+        'task_level': gnn_params_from_json.get("task_level"),
+    }
+    
+    # Initialize GAT model with mapped parameters and move to specified device
+    gnn = GAT(**mapped_params).to(device)
+    gnn.out_channels = mapped_params["output_dim"]  # Adjust out_channels attribute
+    
+    # Determine model variant suffix for checkpoint path
+    variant_lower = FLAGS.model_variant.lower()
+    suffix = ""
+    if "llama" in variant_lower:
+        suffix = "llama-8b"
+    elif "phi" in variant_lower:
+        suffix = "phi-3.5"
+    else:
+        logging.warning(f"[g-retriever] Model variant '{FLAGS.model_variant}' not explicitly handled for projector path suffix. Using default.")
+    
+    method_dir = FLAGS.method
+    if suffix:
+        projector_checkpoint_path = f"{FLAGS.save_dir}/{method_dir}/projector_{suffix}_{FLAGS.dataset}_seed_{FLAGS.seed}.ckpt"  # TODO: Add suffix if trained later for llama
+    else:
+        projector_checkpoint_path = f"{FLAGS.save_dir}/{method_dir}/projector_{FLAGS.dataset}_seed_{FLAGS.seed}.ckpt"
+    
+    logging.info(f"[g-retriever] Loading GNN state dict from projector checkpoint: {projector_checkpoint_path}")
+
+    # Load full checkpoint and extract GNN state dictionary
+    full_checkpoint = torch.load(projector_checkpoint_path, map_location=device)
+    main_state_dict = full_checkpoint['state_dict']
+    gnn_prefix = "model.gnn."
+    gnn_state_dict = {}
+
+    for k, v in main_state_dict.items():
+        if k.startswith(gnn_prefix):
+            # Remove the prefix and store the state
+            gnn_state_dict[k[len(gnn_prefix):]] = v
+
+    # Load GNN state dictionary into the model
+    logging.info(f"[g-retriever] Found and extracted GNN state dict keys with prefix '{gnn_prefix}'. Loading states...")
+    gnn.load_state_dict(gnn_state_dict)
+    logging.info("[g-retriever] Successfully loaded graph encoder state dict.")
+    
+    return gnn
+
+
 def load_graph_encoder(device):
     # Build path including model variant.
     pretrain_path = f"{FLAGS.save_dir}/{FLAGS.method}/pretrain_{FLAGS.dataset}_seed_{FLAGS.seed}_{FLAGS.model_variant}"
@@ -79,17 +141,17 @@ def create_projector(gnn, device):
         nn.Linear(projector_in_channels, FLAGS.n_gnn_toks * FLAGS.projector_out_channels),
         nn.Unflatten(-1, (FLAGS.n_gnn_toks, FLAGS.projector_out_channels))
     ).to(device)
-    # Determine projector checkpoint suffix based on model_variant.
+
     variant_lower = FLAGS.model_variant.lower()
     if "llama" in variant_lower:
-        suffix = "llama"
+        suffix = "llama-8b"
     elif "phi" in variant_lower:
-        suffix = "phi"
+        suffix = "phi-3.5"
     else:
         suffix = ""
     
     if suffix:
-        checkpoint_path = f"{FLAGS.save_dir}/{FLAGS.method}/projector_{FLAGS.dataset}_seed_{FLAGS.seed}.ckpt"
+        checkpoint_path = f"{FLAGS.save_dir}/{FLAGS.method}/projector_{suffix}_{FLAGS.dataset}_seed_{FLAGS.seed}.ckpt" #TODO add suffix if taken from scratch 
     else:
         checkpoint_path = f"{FLAGS.save_dir}/{FLAGS.method}/projector_{FLAGS.dataset}_seed_{FLAGS.seed}.ckpt"
     
@@ -98,7 +160,7 @@ def create_projector(gnn, device):
         proj_state = checkpoint['state_dict']
     else:
         proj_state = checkpoint
-    projector.load_state_dict(proj_state, strict=False)
+    projector.load_state_dict(proj_state, strict=False) # strict shifted from false to true for g-ret
     logging.info("Loaded projector checkpoint from %s", checkpoint_path)
     return projector
 
@@ -117,7 +179,7 @@ def extract_features(gnn, projector, data, device):
     return feature
 
 # -----------------------------
-# Main script: extract features, train a linear classifier probe, evaluate, and log via wandb if enabled.
+# Main script: extract features, train a linear classifier probe, evaluate, and log via wandb
 # -----------------------------
 def main(argv):
     del argv
@@ -137,7 +199,7 @@ def main(argv):
             name=f"trial_{FLAGS.trial}"
         )
 
-    # Load the dataset.
+
     if FLAGS.dataset == "pubmed":
         logging.info("Loading processed PubMed dataset.")
         dataset = PubMedDataset(root=FLAGS.datasets_root)
@@ -147,11 +209,15 @@ def main(argv):
     elif FLAGS.dataset == "expla_graphs":
         logging.info("Loading processed ExplaGraphs dataset.")
         dataset = ExplaGraphsDataset(root=FLAGS.datasets_root)
+    elif FLAGS.dataset == 'computers':
+        logging.info("Loading processed Computers dataset.")
+        dataset = ComputersDataset(root=FLAGS.datasets_root)
+
     else:
         logging.info("Loading dataset using get_dataset.")
         dataset = get_dataset(FLAGS.dataset)(root=FLAGS.datasets_root)
 
-    # Define class mappings based on dataset.
+
     if FLAGS.dataset == "pubmed":
         class_mapping = {
             "diabetes mellitus experimental": 0,
@@ -168,12 +234,29 @@ def main(argv):
             "theory": 5,
             "genetic algorithms": 6
         }
+    elif FLAGS.dataset =='computers':
+        class_mapping = {
+            "computer accessories and peripherals":0,
+            "tablet accessories":1,
+            "laptop accessories":2,
+            "computers and tablets":3,
+            "computer components":4,
+            "data storage":5,
+            "networking products":6,
+            "monitors":7,
+            "servers":8,
+            "tablet replacement parts":9
+        }
     else:
         logging.error("No class mapping defined for dataset %s", FLAGS.dataset)
         return
 
     # Load graph encoder and projector.
-    gnn = load_graph_encoder(device)
+    if FLAGS.method == 'g-retriever':
+        print('Using g-ret')
+        gnn = load_graph_encoder_gret(device)
+    else: 
+        gnn = load_graph_encoder(device)
     projector = create_projector(gnn, device)
 
     # Extract features and labels.
