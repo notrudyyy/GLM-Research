@@ -7,7 +7,7 @@ import lightning as pl
 
 from torch_geometric.data import Batch
 
-from src.models import GAT
+from src.models import GraphSAGE
 from src.modifiers import Modifier
 from src.models.glm.base import BaseGLM
 from src.models.llm.llm_wrapper import LLM
@@ -59,10 +59,14 @@ class NodeGRetriever(BaseGLM):
         with open(f"src/g_ret_params.json", "r") as f:
             try:
                 param_dict = json.load(f)[dataset_name]
+                if param_dict["task_level"] == "node_classification":
+                    raise ValueError(
+                        "Node classification is not supported by this version of G-Retriever."
+                    )
+                else:
+                    param_dict["task_level"] = "node_classification"
             except KeyError:
-                raise KeyError(
-                    f"Dataset {dataset_name} not found in g_ret_params.json"
-                )
+                raise KeyError(f"Dataset {dataset_name} not found in g_ret_params.json")
 
         if use_lora:
             from peft import (
@@ -86,8 +90,8 @@ class NodeGRetriever(BaseGLM):
             )
             self.llm_generator = get_peft_model(self.llm_generator, config)
 
-        gnn = GAT(**param_dict).to(llm.device)
-        
+        gnn = GraphSAGE(**param_dict).to(llm.device)
+
         super().__init__(llm, gnn, use_lora, projector_out_channels, n_gnn_toks)
 
         self.prepare_projector()
@@ -95,20 +99,22 @@ class NodeGRetriever(BaseGLM):
         # self.mlp_hidden_channels = self.gnn.out_channels
         # self.mlp_out_channels = projector_out_channels
         # self.mlp_out_tokens = n_gnn_toks
-    
+
     def prepare_projector(self):
-        projector_in_channels = self.gnn.layers[-1].out_channels
+        projector_in_channels = self.gnn.convs[-1].out_channels
         self.projector = torch.nn.Sequential(
             torch.nn.Linear(
-                projector_in_channels, self.projector_out_channels # * self.n_gnn_toks
+                projector_in_channels, self.projector_out_channels  # * self.n_gnn_toks
             ),
             # torch.nn.ReLU(),
             # torch.nn.Unflatten(-1, (self.n_gnn_toks, self.projector_out_channels)),
         ).to(self.llm.device)
 
     def encode_graph(self, data):
-        return self.gnn(data.x, data.edge_index, batch=data.batch, edge_attr=data.edge_attr)
-    
+        return self.gnn(
+            data.x, data.edge_index, batch=data.batch, edge_attr=data.edge_attr
+        )
+
     def forward(
         self,
         data: Batch,
@@ -117,26 +123,25 @@ class NodeGRetriever(BaseGLM):
 
         data = data.to(self.llm.device)
 
-        node_id = data.node_id if hasattr(data, "node_id") else None
         context = data.context if hasattr(data, "context") else None
+
+        logging.debug(data)
 
         x = self.encode_graph(data)
         logging.debug(f"Graph encoding shape: {x.shape}")
-        # filter based on node_id
-        if node_id is not None:
-            x = x[node_id]
+
         logging.debug(f"Graph encoding shape after filtering: {x.shape}")
         # add a batch dimension
         # xs = [x]
-            
+
         x = self.projector(x)
         logging.debug(f"Graph projection shape: {x.shape}")
-        xs = [x]
+
+        # convert to a list of size batch_size
+        xs = [x[data.ptr[i] : data.ptr[i + 1]] for i in range(data.ptr.size(0) - 1)]
+
         logging.debug(f"XS shape: {xs[0].shape}, XS length: {len(xs)}")
-        # xs = [hi.squeeze(0) for hi in x.split(1, dim=0)]
-        # print(len(xs))
-        # print(xs[0].shape)
-        # convert context to text from dict
+
         con = []
         for i in range(len(data.question)):
             tempcon = ""
@@ -149,9 +154,9 @@ class NodeGRetriever(BaseGLM):
             con.append(tempcon)
 
         # Handle questions without node features:
-        batch_unique = data.batch.unique()
-        if len(batch_unique) > 0:
-            xs = [xs[0][data.batch == i] for i in batch_unique]
+        # batch_unique = data.batch.unique()
+        # if len(batch_unique) > 0:
+        #     xs = [xs[0][data.batch == i] for i in batch_unique]
         # batch_size = len(data.question)
         # if len(batch_unique) < batch_size:
         #     xs = [xs[i] if i in batch_unique else None for i in range(batch_size)]
@@ -172,10 +177,11 @@ class NodeGRetriever(BaseGLM):
             )
 
         return outputs.loss
-    
-    
+
     @torch.no_grad()
-    def inference(self, data, max_out_tokens: int=32, modifier: Optional[Modifier] =None):
+    def inference(
+        self, data, max_out_tokens: int = 32, modifier: Optional[Modifier] = None
+    ):
         self.llm.eval()
 
         # Extract optional fields if they exist.
@@ -212,7 +218,9 @@ class NodeGRetriever(BaseGLM):
         #     xs = [xs[i] if i in batch_unique else None for i in range(batch_size)]
 
         # Get the inputs for the language model.
-        inputs_embeds, attention_mask, _ = self.llm._get_embeds(question, con, xs, modifier=modifier)
+        inputs_embeds, attention_mask, _ = self.llm._get_embeds(
+            question, con, xs, modifier=modifier
+        )
         with self.llm.autocast_context:
             outputs = self.generate(
                 inputs_embeds=inputs_embeds,
@@ -221,8 +229,8 @@ class NodeGRetriever(BaseGLM):
                 return_dict_in_generate=True,
             )
         return self.llm.tokenizer.batch_decode(outputs, skip_special_tokens=True)
-    
-    
+
+
 class NodeGRetrieverLightningModule(pl.LightningModule):
     def __init__(self, model, lr=1e-3):
         super().__init__()
@@ -238,7 +246,7 @@ class NodeGRetrieverLightningModule(pl.LightningModule):
         loss = self(batch)
         self.log("train_loss", loss)
         return loss
-    
+
     def validation_step(self, batch, batch_idx):
         loss = self(batch)
         self.log("val_loss", loss, batch_size=1, sync_dist=True)
@@ -250,7 +258,11 @@ class NodeGRetrieverLightningModule(pl.LightningModule):
             filter(lambda p: p.requires_grad, self.model.parameters()), lr=self.lr
         )
         return optimizer
-    
+
     def state_dict(self):
         # Don't save the llm, it is not being trained
-        return {k: v for k, v in super().state_dict().items() if "projector" in k or "gnn" in k}
+        return {
+            k: v
+            for k, v in super().state_dict().items()
+            if "projector" in k or "gnn" in k
+        }
