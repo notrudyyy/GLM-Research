@@ -10,11 +10,10 @@ from lightning.pytorch.loggers import WandbLogger
 
 # Import project modules
 from src.data.evaluators import get_evaluator, DatasetEvaluator
-from src.models.llm.llm_wrapper import LLM
 from src.models.glm.base import BaseGLM
-from src.models import get_glm, get_glm_lightning_module
+from src.models import get_glm_lightning_module
 from src.data import get_dataset
-from src.utils import initialize_model, remove_hook_from_module, load_llm_params
+from src.utils import initialize_model
 
 # Define command-line flags
 FLAGS = flags.FLAGS
@@ -196,7 +195,7 @@ def main(argv):
         wandb_logger = WandbLogger(
             project=FLAGS.wandb_project,
             entity=FLAGS.wandb_entity,
-            name=f"{FLAGS.method}_{FLAGS.dataset}_{FLAGS.llm_model_name}_seed{FLAGS.seed}_trial{FLAGS.trial}",
+            name=f"{FLAGS.method}_{FLAGS.dataset}_{FLAGS.llm_model_name}_seed_{FLAGS.seed}_trial_{FLAGS.trial}",
             config=FLAGS.flag_values_dict(),
             log_model=True,
             save_dir=FLAGS.save_dir,
