@@ -1,11 +1,14 @@
 {
     "cora": {
-        "num_layers": 3,
-        "input_dim": 500,
-        "hidden_dim": 1024,
-        "output_dim": 1024,
-        "num_heads": 4,
-        "task_level": "node_classification"
+        "in_channels": 500,
+        "hidden_channels": 1024,
+        "out_channels": 1024,
+        "n_layers": 3,
+        "num_proj_hidden": 1024,
+        "dropout": 0.5,
+        "gnn_type": "sage",
+        "task_level": "node_classification",
+        "glm": "g-retriever"
     },
     "pubmed": {
         "num_layers": 3,
@@ -16,29 +19,38 @@
         "task_level": "node_classification"
     },
     "clegr-facts": {
-        "num_layers": 3,
-        "input_dim": 768,
-        "hidden_dim": 1024,
-        "output_dim": 1024,
-        "num_heads": 4,
-        "task_level": "node_classification",
-        "edge_dim": 768
+        "in_channels": 768,
+        "hidden_channels": 1024,
+        "out_channels": 1024,
+        "n_layers": 3,
+        "num_proj_hidden": 1024,
+        "dropout": 0.5,
+        "edge_dim": 768,
+        "gnn_type": "sage",
+        "task_level": "graph_classification",
+        "glm": "g-retriever"
     },
     "clegr-reasoning": {
-        "num_layers": 3,
-        "input_dim": 768,
-        "hidden_dim": 1024,
-        "output_dim": 1024,
-        "num_heads": 4,
-        "task_level": "node_classification",
-        "edge_dim": 768
+        "in_channels": 768,
+        "hidden_channels": 1024,
+        "out_channels": 1024,
+        "n_layers": 3,
+        "num_proj_hidden": 1024,
+        "dropout": 0.5,
+        "edge_dim": 768,
+        "gnn_type": "sage",
+        "task_level": "graph_classification",
+        "glm": "g-retriever"
     },
     "computers": {
-        "num_layers": 3,
-        "input_dim": 768,
-        "hidden_dim": 1024,
-        "output_dim": 1024,
-        "num_heads": 4,
+        "in_channels": 768,
+        "hidden_channels": 1024,
+        "out_channels": 1024,
+        "n_layers": 3,
+        "num_proj_hidden": 1024,
+        "dropout": 0.5,
+        "gnn_type": "sage",
         "task_level": "node_classification"
     }
+    
 }

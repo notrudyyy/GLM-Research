@@ -4,6 +4,7 @@ import torch.nn.functional as F
 from tqdm import tqdm
 from torch_geometric.nn.conv import GATConv, GCNConv, SAGEConv
 from torch import Tensor
+from torch_scatter import scatter
 from torch_geometric.nn.dense.linear import Linear
 
 
@@ -47,12 +48,17 @@ class SAGEConv(SAGEConv):
 
         if self.project and hasattr(self, "lin"):
             x = (self.lin(x[0]).relu(), x[1])
-
-        if self.lin_edge is not None and edge_attr is not None:
-            edge_attr = self.lin_edge(edge_attr)
-
+            
         # propagate_type: (x: OptPairTensor)
         out = self.propagate(edge_index, x=x, size=size)
+        
+        if self.lin_edge is not None and edge_attr is not None:
+            row, col = edge_index  # src, dst
+            e = self.lin_edge(edge_attr)  # [E, out_channels]
+            out = out + scatter(e, col, dim=0,
+                                dim_size=out.size(0),
+                                reduce=self.aggr)
+        
         out = self.lin_l(out)
 
         x_r = x[1]
@@ -81,9 +87,11 @@ class GraphSAGE(torch.nn.Module):
         num_proj_hidden,
         dropout,
         activation=F.relu,
-        graph_pooling="sum",
+        graph_pooling="mean",
         edge_dim=None,
         gnn_type="sage",
+        task_level="node_classification",
+        glm='tea-glm'
     ):
         super().__init__()
 
@@ -91,6 +99,7 @@ class GraphSAGE(torch.nn.Module):
         self.n_hidden = hidden_channels
         self.n_classes = out_channels
         self.convs = torch.nn.ModuleList()
+        self.task_level = task_level
         if gnn_type == "sage":
             gnn_conv = SAGEConv
         elif gnn_type == "gat":
@@ -99,16 +108,17 @@ class GraphSAGE(torch.nn.Module):
             gnn_conv = GCNConv
 
         if n_layers > 1:
-            self.convs.append(gnn_conv(in_channels, hidden_channels))
+            self.convs.append(gnn_conv(in_channels, hidden_channels, edge_dim=edge_dim))
             for i in range(1, n_layers - 1):
-                self.convs.append(gnn_conv(hidden_channels, hidden_channels))
-            self.convs.append(gnn_conv(hidden_channels, out_channels))
+                self.convs.append(gnn_conv(hidden_channels, hidden_channels, edge_dim=edge_dim))
+            self.convs.append(gnn_conv(hidden_channels, out_channels, edge_dim=edge_dim))
         else:
-            self.convs.append(gnn_conv(in_channels, out_channels))
+            self.convs.append(gnn_conv(in_channels, out_channels, edge_dim=edge_dim))
 
-        # non-linear layer for contrastive loss
-        self.fc1 = torch.nn.Linear(out_channels, num_proj_hidden)
-        self.fc2 = torch.nn.Linear(num_proj_hidden, out_channels)
+        if glm == 'tea-glm':
+            # non-linear layer for contrastive loss
+            self.fc1 = torch.nn.Linear(out_channels, num_proj_hidden)
+            self.fc2 = torch.nn.Linear(num_proj_hidden, out_channels)
 
         self.dropout = dropout
         self.activation = activation
@@ -120,19 +130,20 @@ class GraphSAGE(torch.nn.Module):
             self.pool = global_mean_pool
         elif graph_pooling == "max":
             self.pool = global_max_pool
+        
+        print(self)
 
     def forward(self, x, edge_index, edge_attr=None, batch=None):
         for i, conv in enumerate(self.convs):
-            # x = conv(x, edge_index, edge_attr=edge_attr)
-            x = conv(x, edge_index)
+            x = conv(x, edge_index, edge_attr=edge_attr)
 
             if i < len(self.convs) - 1:
                 x = self.activation(x)
                 x = F.dropout(x, p=self.dropout, training=self.training)
 
-        # if batch is not None:
-        #     x = self.pool(x, batch)
-
+        if self.task_level == "graph_classification":
+            x = self.pool(x, batch)
+        
         return x
 
     @torch.no_grad()
