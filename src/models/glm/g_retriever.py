@@ -6,7 +6,7 @@ import lightning as pl
 
 from torch_geometric.data import Batch
 
-from src.models import GAT
+from src.models import GAT, GraphSAGE
 from src.modifiers import Modifier
 from src.models.glm.base import BaseGLM
 from src.models import GraphSAGE
@@ -85,11 +85,12 @@ class GRetriever(BaseGLM):
             )
             self.llm_generator = get_peft_model(self.llm_generator, config)
 
-        gnn = GAT(**param_dict).to(llm.device)
+        # gnn = GAT(**param_dict).to(llm.device)
+        gnn = GraphSAGE(**param_dict).to(llm.device)
         
         super().__init__(llm, gnn, use_lora, projector_out_channels, n_gnn_toks)
 
-        self.mlp_hidden_channels = self.gnn.out_channels
+        self.mlp_hidden_channels = self.gnn.n_classes
         self.mlp_out_channels = projector_out_channels
         self.mlp_out_tokens = n_gnn_toks
         self.prepare_projector()
