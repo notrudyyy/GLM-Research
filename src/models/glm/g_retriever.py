@@ -50,7 +50,7 @@ class GRetriever(BaseGLM):
         self,
         llm: LLM,
         projector_out_channels: int,
-        use_lora: bool = True,
+        use_lora: bool = False,
         n_gnn_toks: int = 1,
         pretrain_path: str = None,
     ) -> None:
