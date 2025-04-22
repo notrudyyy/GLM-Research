@@ -107,8 +107,9 @@ def train_with_lightning(
     logging.info("Training with Lightning completed.")
 
 
-def evaluate(model: BaseGLM, loader, evaluator: DatasetEvaluator):
+def evaluate(model: BaseGLM, loader, evaluator: DatasetEvaluator, graph_data=None):
     model.eval()
+    graph_data = graph_data.to(model.llm.device) if graph_data else None
     # preds = []
     # gts = []
     max_tok_len = evaluator.max_class_toklen(model.llm.tokenizer)
@@ -122,13 +123,15 @@ def evaluate(model: BaseGLM, loader, evaluator: DatasetEvaluator):
 
     with torch.no_grad():
         for i, data in tqdm(enumerate(loader), desc="Evaluating", total=num_samples):
-            
+
             # break if max_samples is reached
             if i >= num_samples:
                 break
-            
+
             data = data.to(model.llm.device)
-            out_seq = model.inference(data, max_out_tokens=max_tok_len)[0]
+            out_seq = model.inference(
+                data, max_out_tokens=max_tok_len, graph_data=graph_data
+            )[0]
             evaluator(data, out_seq)
 
     metrics = evaluator.compute_metrics()
@@ -140,7 +143,7 @@ def evaluate(model: BaseGLM, loader, evaluator: DatasetEvaluator):
 
 def main(argv):
     """Main function to run the training process."""
-    torch.multiprocessing.set_start_method('fork', force=True)
+    torch.multiprocessing.set_start_method("fork", force=True)
     if FLAGS.num_gpus > 1:
         local_rank = int(os.environ.get("LOCAL_RANK", 0))
         torch.cuda.set_device(f"cuda:{local_rank}")
@@ -210,6 +213,7 @@ def main(argv):
                 f"{FLAGS.save_dir}/{FLAGS.method}/projector_{FLAGS.llm_model_name}_{FLAGS.dataset}_seed_{FLAGS.seed}.ckpt",
                 model=model.model,
                 lr=FLAGS.lr,
+                graph_data=dataset.graph_data,
             )
         except Exception as e:
             if FLAGS.method == "llm-only":
@@ -217,15 +221,15 @@ def main(argv):
             else:
                 logging.error("Error loading model checkpoint: %s", e)
                 return
-    
+
         # Evaluate
         evaluator = get_evaluator(FLAGS.dataset)
         metrics = evaluate(model.model, test_loader, evaluator)
-    
+
         # metrics is a dict, log it with absl
         for key, value in metrics.items():
             logging.info(f"{key}: {value}")
-    
+
     # Log final metric and finish wandb run
     if wandb_logger is not None:
         if FLAGS.evaluate or FLAGS.method == "llm-only":
