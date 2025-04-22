@@ -94,8 +94,9 @@ def get_random_filler_word(trial):
     }
     return words.get(trial, "default_filler")
 
-def evaluate(model: BaseGLM, loader, evaluator: DatasetEvaluator, modifier: Modifier = None):
+def evaluate(model: BaseGLM, loader, evaluator: DatasetEvaluator, modifier: Modifier = None, graph_data=None):
     model.eval()
+    graph_data = graph_data.to(model.llm.device) if graph_data else None
     # preds = []
     # gts = []
     max_tok_len = evaluator.max_class_toklen(model.llm.tokenizer)
@@ -115,7 +116,7 @@ def evaluate(model: BaseGLM, loader, evaluator: DatasetEvaluator, modifier: Modi
                 break
             
             data = data.to(model.llm.device)
-            out_seq = model.inference(data, max_out_tokens=max_tok_len, modifier=modifier)[0]
+            out_seq = model.inference(data, max_out_tokens=max_tok_len, modifier=modifier, graph_data=graph_data)[0]
             evaluator(data, out_seq)
 
     metrics = evaluator.compute_metrics()
@@ -181,7 +182,7 @@ def main(argv):
         train_dataset, val_dataset, test_dataset, FLAGS.batch_size, FLAGS.num_workers
     )
 
-    model = initialize_model(FLAGS.lr)
+    model = initialize_model(FLAGS.lr, dataset.graph_data)
 
     model = get_glm_lightning_module(FLAGS.method).load_from_checkpoint(
         f"{FLAGS.save_dir}/{FLAGS.method}/projector_{FLAGS.llm_model_name}_{FLAGS.dataset}_seed_{FLAGS.seed}.ckpt",
@@ -210,7 +211,7 @@ def main(argv):
         modifier = None
     logging.info("Using modifier: %s", modifier)
 
-    metrics = evaluate(model.model, test_loader, evaluator, modifier=modifier)
+    metrics = evaluate(model.model, test_loader, evaluator, modifier=modifier, graph_data=dataset.graph_data)
     
     # Log final metric and finish wandb run
     for key, value in metrics.items():

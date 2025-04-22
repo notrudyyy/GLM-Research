@@ -130,9 +130,6 @@ class ConfusedDataset:
             desc=f"Confusing {class_a} with {class_b}",
         ):
             new_sample = Data(
-                x=sample_a.x,
-                edge_index=sample_a.edge_index,
-                y=sample_a.y,
                 node_id=sample_a.node_id,
                 context=sample_b.context,
                 question=sample_b.question,
@@ -144,9 +141,10 @@ class ConfusedDataset:
 
 # ----------- Inference ----------------
 def run_inference(
-    model: BaseGLM, test_loader, evaluator: DatasetEvaluator, num_samples: int = 5
+    model: BaseGLM, test_loader, evaluator: DatasetEvaluator, num_samples: int = 5, graph_data=None
 ):
     model.eval()
+    graph_data = graph_data.to(model.llm.device) if graph_data else None
     results = []
 
     max_tok_len = evaluator.max_class_toklen(model.llm.tokenizer)
@@ -154,7 +152,7 @@ def run_inference(
     with torch.no_grad():
         for batch in tqdm(test_loader):
             batch = batch.to(model.llm.device)
-            out_seq = model.inference(batch, max_out_tokens=max_tok_len)
+            out_seq = model.inference(batch, max_out_tokens=max_tok_len, graph_data=graph_data)
 
             results.append(
                 {
@@ -227,7 +225,7 @@ def main(argv):
     )
 
     evaluator = get_evaluator(FLAGS.dataset)
-    metrics = run_inference(model.model, dataloader, evaluator)
+    metrics = run_inference(model.model, dataloader, evaluator, graph_data=dataset.graph_data)
 
     # Finish wandb run if initialized
     if FLAGS.use_wandb and FLAGS.wandb_mode != "disabled":
