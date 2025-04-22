@@ -4,12 +4,13 @@ from typing import Optional
 import torch
 import lightning as pl
 
-from torch_geometric.data import Batch
+from torch_geometric.data import Batch, Data
 
 from src.modifiers import Modifier
 from src.models.glm.base import BaseGLM
 from src.models import GraphSAGE
 from src.models.llm.llm_wrapper import LLM
+
 
 class TEA_GLM(BaseGLM):
     r"""
@@ -27,20 +28,22 @@ class TEA_GLM(BaseGLM):
         self,
         llm: LLM,
         projector_out_channels: int,
-        use_lora: bool = False,
+        use_lora: bool = True,
         n_gnn_toks: int = 1,
         pretrain_path: str = None,
     ) -> None:
         llm_name = os.path.basename(llm.model_name)
         with open(f"{pretrain_path}_{llm_name}_model_params.json", "r") as f:
             param_dict = json.load(f)
-        
+
         gnn = GraphSAGE(**param_dict).to(llm.device)
-        # load state dict   
-        
-        state_dict = torch.load(f"{pretrain_path}_{llm_name}_model.pth", weights_only=False)
+        # load state dict
+
+        state_dict = torch.load(
+            f"{pretrain_path}_{llm_name}_model.pth", weights_only=False
+        )
         gnn.load_state_dict(state_dict)
-        
+
         super().__init__(llm, gnn, use_lora, projector_out_channels, n_gnn_toks)
 
         self.prepare_projector()
@@ -61,6 +64,7 @@ class TEA_GLM(BaseGLM):
     def forward(
         self,
         data: Batch,
+        graph_data: Optional[Data] = None,
     ):
         self.llm.eval()
 
@@ -69,7 +73,11 @@ class TEA_GLM(BaseGLM):
         node_id = data.node_id if hasattr(data, "node_id") else None
         context = data.context if hasattr(data, "context") else None
 
-        x = self.encode_graph(data)
+        if graph_data is not None:
+            x = self.encode_graph(graph_data)
+        else:
+            x = self.encode_graph(data)
+
         # filter based on node_id
         if node_id is not None:
             x = x[node_id]
@@ -89,7 +97,6 @@ class TEA_GLM(BaseGLM):
                 elif type(context) == str:
                     tempcon = context
             con.append(tempcon)
-            
 
         # Handle questions without node features:
         # batch_unique = data.batch.unique()
@@ -115,7 +122,13 @@ class TEA_GLM(BaseGLM):
         return outputs.loss
 
     @torch.no_grad()
-    def inference(self, data, max_out_tokens: int, modifier: Optional[Modifier] =None):
+    def inference(
+        self,
+        data,
+        max_out_tokens: int,
+        graph_data: Optional[Data] = None,
+        modifier: Optional[Modifier] = None,
+    ):
         self.llm.eval()
 
         data = data.to(self.llm.device)
@@ -124,9 +137,14 @@ class TEA_GLM(BaseGLM):
         node_id = data.node_id if hasattr(data, "node_id") else None
         context = data.context if hasattr(data, "context") else None
         question = data.question
-
-        # Encode the graph using the provided GNN.
-        x = self.encode_graph(data)
+        
+        if graph_data is not None:
+            # Encode the graph using the provided GNN.
+            x = self.encode_graph(graph_data)
+        else:
+            # Encode the graph using the GNN from the data.
+            x = self.encode_graph(data)
+        
         if node_id is not None:
             x = x[node_id]
         x = self.projector(x)
@@ -152,7 +170,9 @@ class TEA_GLM(BaseGLM):
             xs = [xs[i] if i in batch_unique else None for i in range(batch_size)]
 
         # Get the inputs for the language model.
-        inputs_embeds, attention_mask, _ = self.llm._get_embeds(question, con, xs, modifier=modifier)
+        inputs_embeds, attention_mask, _ = self.llm._get_embeds(
+            question, con, xs, modifier=modifier
+        )
         with self.llm.autocast_context:
             outputs = self.generate(
                 inputs_embeds=inputs_embeds,
@@ -162,22 +182,26 @@ class TEA_GLM(BaseGLM):
             )
         return self.llm.tokenizer.batch_decode(outputs, skip_special_tokens=True)
 
+
 class TEA_GLM_LightningModule(pl.LightningModule):
-    def __init__(self, model, lr=1e-3):
+    def __init__(self, model, lr=1e-3, graph_data=None):
         super().__init__()
         self.model = model
         self.lr = lr
         # Set to False because we only care about the projector
         self.strict_loading = False
+        self.graph_data = graph_data
+        if graph_data is not None:
+            self.graph_data = graph_data.to(self.model.llm.device)
 
     def forward(self, batch):
-        return self.model(batch)
+        return self.model(batch, self.graph_data)
 
     def training_step(self, batch, batch_idx):
         loss = self(batch)
         self.log("train_loss", loss)
         return loss
-    
+
     def validation_step(self, batch, batch_idx):
         loss = self(batch)
         self.log("val_loss", loss, batch_size=1, sync_dist=True)
