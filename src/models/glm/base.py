@@ -35,6 +35,28 @@ class BaseGLM(torch.nn.Module):
         self.EOS_TOKEN_ID = llm.tokenizer("[/s]", add_special_tokens=False).input_ids[0]
         self.LLM_EOS_TOKEN_ID = llm.tokenizer.eos_token_id
         
+        if use_lora:
+            from peft import (
+                LoraConfig,
+                get_peft_model,
+                prepare_model_for_kbit_training,
+            )
+
+            self.llm_generator = prepare_model_for_kbit_training(self.llm_generator)
+            lora_r: int = 8
+            lora_alpha: int = 16
+            lora_dropout: float = 0.05
+            lora_target_modules = ["q_proj", "v_proj"]
+            config = LoraConfig(
+                r=lora_r,
+                lora_alpha=lora_alpha,
+                target_modules=lora_target_modules,
+                lora_dropout=lora_dropout,
+                bias="none",
+                task_type="CAUSAL_LM",
+            )
+            self.llm_generator = get_peft_model(self.llm_generator, config)
+        
     def __repr__(self):
         return (
             f"{self.__class__.__name__}(\n"
@@ -149,7 +171,7 @@ class BaseGLM(torch.nn.Module):
         """
         raise NotImplementedError
 
-    def inference(self, data, max_out_tokens: int, modifier: Modifier =None):
+    def inference(self, data, max_out_tokens: int, graph_data = None, modifier: Modifier =None):
         r"""
         Inference pass of the model.
 

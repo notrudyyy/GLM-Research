@@ -12,6 +12,7 @@ class BaseDataset(InMemoryDataset):
         self.root = f"{root}/{dataset_name}"
         self.dataset_name = dataset_name
         self.transform = transform
+        self.graph_data = None
 
         super().__init__(self.root, force_reload=force_reload)
 
