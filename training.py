@@ -224,7 +224,7 @@ def main(argv):
 
         # Evaluate
         evaluator = get_evaluator(FLAGS.dataset)
-        metrics = evaluate(model.model, test_loader, evaluator)
+        metrics = evaluate(model.model, test_loader, evaluator, graph_data=dataset.graph_data)
 
         # metrics is a dict, log it with absl
         for key, value in metrics.items():
