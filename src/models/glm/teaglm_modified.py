@@ -4,7 +4,7 @@ from typing import Optional
 import torch
 import lightning as pl
 
-from torch_geometric.data import Batch
+from torch_geometric.data import Batch, Data
 
 from src.modifiers import Modifier
 from src.models.glm.base import BaseGLM
@@ -68,6 +68,7 @@ class TEA_GLM_CLIP(BaseGLM):
     def forward(
         self,
         data: Batch,
+        graph_data: Optional[Data] = None,
     ):
         self.llm.eval()
 
@@ -76,7 +77,10 @@ class TEA_GLM_CLIP(BaseGLM):
         node_id = data.node_id if hasattr(data, "node_id") else None
         context = data.context if hasattr(data, "context") else None
 
-        x = self.encode_graph(data)
+        if graph_data is not None:
+            x = self.encode_graph(graph_data)
+        else:
+            x = self.encode_graph(data)
         # filter based on node_id
         if node_id is not None:
             x = x[node_id]
@@ -173,18 +177,19 @@ class TEA_GLM_CLIP(BaseGLM):
 
 class TEA_GLM_CLIP_LightningModule(pl.LightningModule):
     # Added clip_norm_val with a default value
-    def __init__(self, model, lr=1e-3, clip_norm_val=2.0):
+    def __init__(self, model, lr=1e-3, clip_norm_val=2.0, graph_data=None):
         super().__init__()
         self.model = model
         self.lr = lr
         self.clip_norm_val = clip_norm_val
+        self.graph_data = graph_data
 
         # Set to False for manual optimization
         self.strict_loading = False
         self.automatic_optimization = False  # Disabled automatic optimization
 
     def forward(self, batch):
-        return self.model(batch)
+        return self.model(batch, self.graph_data)
 
     # Modified training_step for manual optimization and clipping
     def training_step(self, batch, batch_idx):
