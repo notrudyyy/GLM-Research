@@ -198,7 +198,7 @@ def main(argv):
     )
 
     # Initialize model
-    model = initialize_model(FLAGS.lr)
+    model = initialize_model(FLAGS.lr, graph_data=dataset.graph_data)
 
     # Train
     if not FLAGS.evaluate and FLAGS.method != "llm-only":
