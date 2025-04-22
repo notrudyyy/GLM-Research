@@ -74,14 +74,7 @@ class ComputersDataset(BaseDataset):
 
         self.load(self.processed_paths[1])
         self.graph_data = torch.load(self.processed_paths[0], weights_only=False)
-
-        self.graph_data = stratified_subsample(
-            self.graph_data, samples_per_class=5, num_hops=3
-        )
-        print(
-            f"Subsampled graph data: {self.graph_data.num_nodes} nodes, {self.graph_data.num_edges} edges"
-        )
-
+        
     @property
     def processed_file_names(self) -> List[str]:
         return ["graph_data.pt", "data_list.pt"]
@@ -155,14 +148,3 @@ class ComputersDataset(BaseDataset):
             "val": val_indices,
             "test": test_indices,
         }
-
-    def get(self, idx):
-        # Get the base data object
-        data = super().get(idx)
-
-        # Add references to the full graph data
-        data.x = self.graph_data.x
-        data.edge_index = self.graph_data.edge_index
-        data.y = self.graph_data.y
-
-        return data

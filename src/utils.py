@@ -3,8 +3,7 @@ import os
 import torch
 from accelerate.hooks import AlignDevicesHook
 from absl import logging, flags
-from torch.utils.data import DataLoader as TorchDataLoader
-from torch_geometric.loader import DataLoader as PyGDataLoader
+from torch_geometric.loader import DataLoader
 from tqdm import tqdm
 import lightning as pl
 
@@ -21,16 +20,6 @@ from src.data import NodeDataLoaderCollator, get_dataset
 FLAGS = flags.FLAGS
 
 llm_name_map = json.load(open("src/llm_name_map.json", "r"))
-
-NODE_CLASSIFICATION_DATASETS = [
-    # "cora",
-    # "pubmed",
-    # "cora-lp",
-    # "computers",
-    # "photo",
-    # "arxiv",
-    # "history",
-]
 
 
 ### DATASET UTILITIES ###
@@ -99,42 +88,25 @@ def create_dataloaders(
         tuple: train_loader, val_loader, test_loader.
     """
     
-    dataloader = TorchDataLoader if FLAGS.dataset in NODE_CLASSIFICATION_DATASETS else PyGDataLoader
-    
-    train_loader = dataloader(
+    train_loader = DataLoader(
         train_dataset,
         batch_size=batch_size,
         shuffle=True,
-        collate_fn=(
-            NodeDataLoaderCollator()
-            if FLAGS.dataset in NODE_CLASSIFICATION_DATASETS
-            else None
-        ),
         num_workers=num_workers,
         persistent_workers=True,
     )
-    val_loader = dataloader(
+    val_loader = DataLoader(
         val_dataset,
         num_workers=num_workers,
         shuffle=False,
         batch_size=batch_size,
-        collate_fn=(
-            NodeDataLoaderCollator()
-            if FLAGS.dataset in NODE_CLASSIFICATION_DATASETS
-            else None
-        ),
         persistent_workers=True,
     )
-    test_loader = dataloader(
+    test_loader = DataLoader(
         test_dataset,
         num_workers=num_workers,
         shuffle=False,
         persistent_workers=True,
-        collate_fn=(
-            NodeDataLoaderCollator()
-            if FLAGS.dataset in NODE_CLASSIFICATION_DATASETS
-            else None
-        ),
     )
     logging.info("Data loaders created.")
     return train_loader, val_loader, test_loader
