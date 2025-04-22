@@ -23,13 +23,13 @@ FLAGS = flags.FLAGS
 llm_name_map = json.load(open("src/llm_name_map.json", "r"))
 
 NODE_CLASSIFICATION_DATASETS = [
-    "cora",
-    "pubmed",
-    "cora-lp",
-    "computers",
-    "photo",
-    "arxiv",
-    "history",
+    # "cora",
+    # "pubmed",
+    # "cora-lp",
+    # "computers",
+    # "photo",
+    # "arxiv",
+    # "history",
 ]
 
 
