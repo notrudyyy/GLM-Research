@@ -5,6 +5,8 @@ from .web_qsp import WebQSPDataset, CWQDataset
 from .coralp import CoraLinkPredictionDataset
 from .computers import ComputersDataset
 from .clegr import CLEGRFactsDataset, CLEGRReasoningDataset
+from .history import HistoryDataset
+from .photo import PhotoDataset
 
 from .collators import NodeDataLoaderCollator
 
@@ -19,6 +21,8 @@ def get_dataset(dataset_name: str):
         "clegr-facts": CLEGRFactsDataset,
         "clegr-reasoning": CLEGRReasoningDataset,
         "computers": ComputersDataset,
+        "history": HistoryDataset,
+        "photo": PhotoDataset,
     }
     
     if dataset_name not in mapper:

@@ -218,14 +218,3 @@ class CoraDataset(BaseDataset):
             "val": val_indices,
             "test": test_indices,
         }
-    
-    def get(self, idx):
-        # Get the base data object
-        data = super().get(idx)
-        
-        # Add references to the full graph data
-        data.x = self.graph_data.x
-        data.edge_index = self.graph_data.edge_index
-        data.y = self.graph_data.y
-        
-        return data
