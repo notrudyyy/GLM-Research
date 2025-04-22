@@ -143,7 +143,7 @@ def create_dataloaders(
 ############ MODEL UTILITIES ###########
 
 
-def initialize_model(lr: float) -> pl.LightningModule:
+def initialize_model(lr: float, graph_data=None) -> pl.LightningModule:
     """Initializes the model and Lightning module.
 
     Args:
@@ -191,7 +191,7 @@ def initialize_model(lr: float) -> pl.LightningModule:
         for param in glm.gnn.parameters():
             param.requires_grad = False
 
-    model = get_glm_lightning_module(method=FLAGS.method)(model=glm, lr=lr)
+    model = get_glm_lightning_module(method=FLAGS.method)(model=glm, lr=lr, graph_data=graph_data)
     logging.info("Model initialized successfully.")
 
     # print all parameters that are being trained
