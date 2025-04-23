@@ -2,7 +2,7 @@ from transformers import AutoTokenizer
 from src.data.evaluators.evaluator import DatasetEvaluator
 
 
-class ComputersEvaluator(DatasetEvaluator):
+class HistoryEvaluator(DatasetEvaluator):
     def __init__(self):
         super().__init__()
         self.class_names = [
