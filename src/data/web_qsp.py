@@ -1,13 +1,15 @@
-import os
 # Code adapted from the G-Retriever paper: https://arxiv.org/abs/2402.07630
 from typing import Any, Dict, List, Tuple, no_type_check
 
 import numpy as np
 import pandas as pd
+import json
 import torch
 from torch import Tensor
 from tqdm import tqdm
-from torch_geometric.data import Data
+from datasets import load_dataset
+
+from torch_geometric.data import Data, InMemoryDataset
 from torch_geometric.nn.nlp import SentenceTransformer
 
 from src.data.base import BaseDataset
@@ -29,7 +31,7 @@ def retrieval_via_pcst(
 
     root = -1
     num_clusters = 1
-    pruning = 'gw'
+    pruning = "gw"
     verbosity_level = 0
     if topk > 0:
         n_prizes = torch.nn.CosineSimilarity(dim=-1)(q_emb, data.x)
@@ -86,8 +88,9 @@ def retrieval_via_pcst(
         costs = np.array(costs + virtual_costs)
         edges = np.array(edges + virtual_edges)
 
-    vertices, edges = pcst_fast(edges, prizes, costs, root, num_clusters,
-                                pruning, verbosity_level)
+    vertices, edges = pcst_fast(
+        edges, prizes, costs, root, num_clusters, pruning, verbosity_level
+    )
 
     selected_nodes = vertices[vertices < data.num_nodes]
     selected_edges = [mapping_e[e] for e in edges if e < num_edges]
@@ -99,13 +102,16 @@ def retrieval_via_pcst(
 
     edge_index = data.edge_index[:, selected_edges]
     selected_nodes = np.unique(
-        np.concatenate(
-            [selected_nodes, edge_index[0].numpy(), edge_index[1].numpy()]))
+        np.concatenate([selected_nodes, edge_index[0].numpy(), edge_index[1].numpy()])
+    )
 
     n = textual_nodes.iloc[selected_nodes]
     e = textual_edges.iloc[selected_edges]
-    desc = n.to_csv(index=False) + '\n' + e.to_csv(
-        index=False, columns=['src', 'edge_attr', 'dst'])
+    desc = (
+        n.to_csv(index=False)
+        + "\n"
+        + e.to_csv(index=False, columns=["src", "edge_attr", "dst"])
+    )
 
     mapping = {n: i for i, n in enumerate(selected_nodes.tolist())}
     src = [mapping[i] for i in edge_index[0].tolist()]
@@ -120,167 +126,155 @@ def retrieval_via_pcst(
     return data, desc
 
 
-class KGQABaseDataset(BaseDataset):
-    r"""Base class for the 2 KGQA datasets used in
-    `"Reasoning on Graphs: Faithful and Interpretable Large Language Model Reasoning"
-    <https://arxiv.org/pdf/2310.01061>`_.
-
-    Args:
-        dataset_name (str): HuggingFace `dataset` name.
-        root (str): Root directory where the dataset should be saved.
-        force_reload (bool, optional): Whether to re-process the dataset.
-            (default: False)
-        use_pcst (bool, optional): Whether to preprocess the dataset's graph
-            with PCST or return the full graphs. (default: True)
-        use_cwq (bool, optional): Whether to use CWQ-specific processing. (default: True)
-    """
-    def __init__(
-        self,
-        dataset_name: str,
-        root: str,
-        force_reload: bool = False,
-        use_pcst: bool = True,
-        use_cwq: bool = True,
-    ) -> None:
-        self.dataset_name = dataset_name
+class KGQADataset(BaseDataset):
+    def __init__(self, dataset_name: str, root: str, use_pcst: bool = True, **kwargs):
         self.use_pcst = use_pcst
-        self.use_cwq = use_cwq
-        super().__init__(dataset_name=dataset_name, root=root, force_reload=force_reload)
-        self._data_dict: Dict[str, List[Data]] = {}
-        splits = ["train", "val", "test"]
-        for split, path in zip(splits, self.processed_paths):
-            self._data_dict[split] = self.load(path)
+        super().__init__(dataset_name, root, **kwargs)
+        # load the dataset
+        self.load(self.processed_paths[0])
 
     @property
-    def processed_file_names(self) -> List[str]:
-        return ['train_data.pt', 'val_data.pt', 'test_data.pt']
+    def processed_file_names(self):
+        # override to include saved split indices
+        return ["data.pt", "split_indices.json"]
 
-    def process(self) -> None:
-        from datasets import load_dataset
-        import pandas as pd
-
-        datasets = load_dataset(self.dataset_name)
-
-        device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
-        model_name = 'sentence-transformers/all-roberta-large-v1'
-        model = SentenceTransformer(model_name).to(device)
-        model.eval()
-
-        for dataset, path in zip(
-            [datasets['train'], datasets['validation'], datasets['test']],
-                self.processed_paths,
-        ):
-            questions = [example["question"] for example in dataset]
-            question_embs = model.encode(
-                questions,
-                batch_size=54,
-                output_device='cpu',
+    def process(self):
+        if self.dataset_name == "cwq":
+            dataset_name = "rmanluo/RoG-cwq"
+        elif self.dataset_name == "web-qsp":
+            dataset_name = "rmanluo/RoG-webqsp"
+        else:
+            raise ValueError(
+                f"Dataset {self.dataset_name} not supported. "
+                "Please use 'cwq' or 'web-qsp'."
             )
 
-            data_list = []
-            for i, example in enumerate(tqdm(dataset)):
-                raw_nodes: Dict[str, int] = {}
+        hf_ds = load_dataset(dataset_name)
+        device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        model = (
+            SentenceTransformer("sentence-transformers/all-roberta-large-v1")
+            .to(device)
+            .eval()
+        )
+
+        all_data = []
+        split_indices = {"train": [], "val": [], "test": []}
+        idx = 0
+
+        for split_name in ["train", "validation", "test"]:
+            ds = hf_ds[split_name]
+            questions = [ex["question"] for ex in ds]
+            q_embs = model.encode(
+                questions, batch_size=256, output_device="cpu", show_progress_bar=False
+            )
+
+            for i, ex in enumerate(tqdm(ds, desc=f"Processing {split_name}")):
+                raw_nodes = {}
                 raw_edges = []
-                for tri in example["graph"]:
-                    h, r, t = tri
-                    h = h.lower()
-                    t = t.lower()
+                for h, r, t in ex["graph"]:
+                    h, t = h.lower(), t.lower()
                     if h not in raw_nodes:
                         raw_nodes[h] = len(raw_nodes)
                     if t not in raw_nodes:
                         raw_nodes[t] = len(raw_nodes)
-                    raw_edges.append({
-                        "src": raw_nodes[h],
-                        "edge_attr": r,
-                        "dst": raw_nodes[t]
-                    })
-                nodes = pd.DataFrame([{
-                    "node_id": v,
-                    "node_attr": k,
-                } for k, v in raw_nodes.items()],
-                                     columns=["node_id", "node_attr"])
-                edges = pd.DataFrame(raw_edges,
-                                     columns=["src", "edge_attr", "dst"])
+                    raw_edges.append(
+                        {"src": raw_nodes[h], "edge_attr": r, "dst": raw_nodes[t]}
+                    )
 
-                nodes.node_attr = nodes.node_attr.fillna("")
+                nodes_df = pd.DataFrame(
+                    [{"node_id": v, "node_attr": k} for k, v in raw_nodes.items()],
+                    columns=["node_id", "node_attr"],
+                ).fillna("")
+                edges_df = pd.DataFrame(raw_edges, columns=["src", "edge_attr", "dst"])
+
                 x = model.encode(
-                    nodes.node_attr.tolist(),
+                    nodes_df.node_attr.tolist(),
                     batch_size=256,
-                    output_device='cpu',
+                    output_device="cpu",
+                    show_progress_bar=False,
                 )
                 edge_attr = model.encode(
-                    edges.edge_attr.tolist(),
+                    edges_df.edge_attr.tolist(),
                     batch_size=256,
-                    output_device='cpu',
+                    output_device="cpu",
+                    show_progress_bar=False,
                 )
-                edge_index = torch.tensor([
-                    edges.src.tolist(),
-                    edges.dst.tolist(),
-                ], dtype=torch.long)
+                edge_index = torch.tensor(
+                    [edges_df.src.tolist(), edges_df.dst.tolist()], dtype=torch.long
+                )
 
-                question = f"Question: {example['question']}\nAnswer: "
-                label = ('|').join(example['answer']).lower()
-                data = Data(
-                    x=x,
-                    edge_index=edge_index,
-                    edge_attr=edge_attr,
-                )
-                if self.use_pcst and len(nodes) > 0 and len(edges) > 0:
+                data = Data(x=x, edge_index=edge_index, edge_attr=edge_attr)
+                if self.use_pcst and x.shape[0] and edge_index.numel() > 0:
                     data, desc = retrieval_via_pcst(
                         data,
-                        question_embs[i],
-                        nodes,
-                        edges,
+                        q_embs[i],
+                        nodes_df,
+                        edges_df,
                         topk=3,
                         topk_e=5,
                         cost_e=0.5,
                     )
                 else:
-                    desc = nodes.to_csv(index=False) + "\n" + edges.to_csv(
-                        index=False,
-                        columns=["src", "edge_attr", "dst"],
+                    desc = (
+                        nodes_df.to_csv(index=False)
+                        + "\n"
+                        + edges_df.to_csv(
+                            index=False, columns=["src", "edge_attr", "dst"]
+                        )
                     )
 
-                data.question = question
-                data.label = label
+                data.question = f"Question: {ex['question']}\nAnswer: "
+                data.label = "|".join(ex["answer"]).lower()
                 data.context = desc
-                data_list.append(data)
 
-            self.save(data_list, path)
+                all_data.append(data)
+                key = "val" if split_name == "validation" else split_name
+                split_indices[key].append(idx)
+                idx += 1
 
-    def split(self, seed: int = None, split_ratio: List[float] = None) -> Dict[str, List[int]]:
-        return {split: list(range(len(data_list))) for split, data_list in self._data_dict.items()}
+        # save concatenated graph data
+        data, slices = self.collate(all_data)
+        torch.save((data, slices), self.processed_paths[0])
+
+        # save HF-based split indices
+        with open(self.processed_paths[1], "w") as f:
+            json.dump(split_indices, f)
+
+    def split(self, seed: int = None, split_ratio: tuple = (0.6, 0.2, 0.2)):
+        if seed is None:
+            # load and return the HF-defined train/val/test
+            with open(self.processed_paths[1], "r") as f:
+                splits = json.load(f)
+            return {k: [int(i) for i in v] for k, v in splits.items()}
+        # otherwise fallback to random split in BaseDataset
+        return super().split(seed, split_ratio)
 
 
-class WebQSPDataset(KGQABaseDataset):
-    r"""The WebQuestionsSP dataset from
-    `"The Value of Semantic Parse Labeling for Knowledge Base Question Answering"
-    <https://aclanthology.org/P16-2033/>`_.
-
-    Args:
-        root (str): Root directory where the dataset should be saved.
-        force_reload (bool, optional): Whether to re-process the dataset.
-            (default: False)
-        use_pcst (bool, optional): Whether to preprocess the dataset's graph
-            with PCST or return the full graphs. (default: True)
-    """
-    def __init__(self, root: str, force_reload: bool = False, use_pcst: bool = True) -> None:
-        dataset_name = 'rmanluo/RoG-webqsp'
-        super().__init__(dataset_name, root, force_reload, use_pcst)
+class ComplexWebQuestionsDataset(KGQADataset):
+    def __init__(
+        self,
+        root: str,
+        transform=None,
+        force_reload: bool = False,
+    ) -> None:
+        super().__init__(
+            dataset_name="cwq",
+            root=root,
+            force_reload=force_reload,
+            transform=transform,
+        )
 
 
-class CWQDataset(KGQABaseDataset):
-    r"""The ComplexWebQuestions (CWQ) dataset from
-    `"The Web as a Knowledge-base for Answering Complex Questions"
-    <https://arxiv.org/pdf/1803.06643>`_.
-
-    Args:
-        root (str): Root directory where the dataset should be saved.
-        force_reload (bool, optional): Whether to re-process the dataset.
-            (default: False)
-        use_pcst (bool, optional): Whether to preprocess the dataset's graph
-            with PCST or return the full graphs. (default: True)
-    """
-    def __init__(self, root: str, force_reload: bool = False, use_pcst: bool = True) -> None:
-        dataset_name = 'rmanluo/RoG-cwq'
-        super().__init__(dataset_name, root, force_reload, use_pcst)
+class WebQuestionsDataset(KGQADataset):
+    def __init__(
+        self,
+        root: str,
+        transform=None,
+        force_reload: bool = False,
+    ) -> None:
+        super().__init__(
+            dataset_name="web-qsp",
+            root=root,
+            force_reload=force_reload,
+            transform=transform,
+        )
