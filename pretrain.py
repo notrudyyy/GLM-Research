@@ -37,9 +37,6 @@ FLAGS = flags.FLAGS
 
 
 def main(_argv):
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    logging.info("Using device: %s", device)
-
     # Load dataset
     # TODO: add a loading mechanism for different datasets
     dataset = get_dataset(dataset_name=FLAGS.dataset)(root=FLAGS.root)
@@ -84,7 +81,6 @@ def main(_argv):
 
     trainer = get_trainer(FLAGS.method)(
         dataset=dataset,
-        device=device,
         task_level=dataset.type,
         FLAGS=FLAGS,
     )

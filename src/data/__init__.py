@@ -1,43 +1,22 @@
-from .cora import CoraDataset
-from .pubmed import PubMedDataset
-from .expla_graphs import ExplaGraphsDataset
-from .web_qsp import WebQuestionsDataset, ComplexWebQuestionsDataset
-from .coralp import CoraLinkPredictionDataset
-from .computers import ComputersDataset
-from .clegr import (
-    CLEGRFactsDataset,
-    CLEGRReasoningDataset,
-    TinyCLEGRFactsDataset,
-    LargeCLEGRFactsDataset,
-    TinyCLEGRReasoningDataset,
-    LargeCLEGRReasoningDataset,
-)
-from .history import HistoryDataset
-from .photo import PhotoDataset
+from .lightning_dataset import GenericDataModule
 
-from .collators import NodeDataLoaderCollator
-
-
-def get_dataset(dataset_name: str):
-    mapper = {
-        "cora": CoraDataset,
-        "pubmed": PubMedDataset,
-        "expla_graphs": ExplaGraphsDataset,
-        "cwq": ComplexWebQuestionsDataset,
-        "web-qsp": WebQuestionsDataset,
-        "cora-lp": CoraLinkPredictionDataset,
-        "clegr-facts": CLEGRFactsDataset,
-        "clegr-reasoning": CLEGRReasoningDataset,
-        "computers": ComputersDataset,
-        "history": HistoryDataset,
-        "photo": PhotoDataset,
-        "tiny-clegr-facts": TinyCLEGRFactsDataset,
-        "tiny-clegr-reasoning": TinyCLEGRReasoningDataset,
-        "large-clegr-facts": LargeCLEGRFactsDataset,
-        "large-clegr-reasoning": LargeCLEGRReasoningDataset,
-    }
-
-    if dataset_name not in mapper:
-        raise ValueError(f"Dataset '{dataset_name}' not found in mapper.")
-
-    return mapper[dataset_name]
+def get_datamodule(
+    dataset_name: str,
+    root: str,
+    batch_size: int,
+    num_workers: int,
+    force_reload: bool = False,
+    **dataset_init_args,
+):
+    """
+    Use `dataset_init_args` to pass in args to the dataset instance.
+    """
+    
+    return GenericDataModule(
+        dataset_name=dataset_name,
+        root=root,
+        batch_size=batch_size,
+        num_workers=num_workers,
+        force_reload=force_reload,
+        **dataset_init_args,
+    )

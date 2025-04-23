@@ -18,7 +18,6 @@ class GLMLiteGNNTrainer(GNNTrainer):
     def __init__(
         self,
         dataset,
-        device,
         task_level,
         FLAGS
     ):
@@ -33,11 +32,11 @@ class GLMLiteGNNTrainer(GNNTrainer):
             "edge_dim": dataset.num_edge_features if hasattr(dataset, "num_edge_features") and dataset.num_edge_features > 0 else None
         }
         
-        model = GAT(**param_dict).to(device)
+        model = GAT(**param_dict)
         
-        super().__init__(model, dataset, device, task_level, FLAGS, param_dict)
+        super().__init__(model, dataset, task_level, FLAGS, param_dict)
         
-        self.classifier = Classifier(in_dim=FLAGS.output_dim, num_classes=dataset.graph_data.y.max().item() + 1).to(device)
+        self.classifier = Classifier(in_dim=FLAGS.output_dim, num_classes=dataset.graph_data.y.max().item() + 1)
         print(self.classifier)
         self.optimizer = torch.optim.Adam(
             list(self.model.parameters()) + list(self.classifier.parameters()),
@@ -51,7 +50,7 @@ class GLMLiteGNNTrainer(GNNTrainer):
         self.classifier.train()
         total_loss = 0
         for data in loader:
-            data = data.to(self.device)
+            data = data
             self.optimizer.zero_grad()
             # For graph classification, use batch info; for node classification, pass None
             batch = data.batch if self.task_level == "graph_classification" and hasattr(data, "batch") else None
@@ -83,7 +82,7 @@ class GLMLiteGNNTrainer(GNNTrainer):
         total = 0
         with torch.no_grad():
             for data in loader:
-                data = data.to(self.device)
+                data = data
                 batch = data.batch if self.task_level == "graph_classification" and hasattr(data, "batch") else None
                 x = self.model(data.x, data.edge_index, batch=batch, edge_attr=data.edge_attr if hasattr(data, "edge_attr") else None)
                 logits = self.classifier(x)

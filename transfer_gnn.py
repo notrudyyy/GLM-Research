@@ -96,7 +96,6 @@ def main(_argv):
 
     trainer: GNNTrainer = get_trainer(FLAGS.method)(
         dataset=dataset,
-        device=device,
         task_level=dataset.type,
         FLAGS=FLAGS,
     )

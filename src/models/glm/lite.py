@@ -34,7 +34,7 @@ class GLMLite(BaseGLM):
         with open(f"{pretrain_path}_model_params.json", "r") as f:
             param_dict = json.load(f)
         
-        gnn = GAT(**param_dict).to(llm.device)
+        gnn = GAT(**param_dict)
         
         # load state dict
         state_dict = torch.load(f"{pretrain_path}_model.pth", weights_only=False)
@@ -51,7 +51,7 @@ class GLMLite(BaseGLM):
                 projector_in_channels, self.projector_out_channels * self.n_gnn_toks
             ),
             torch.nn.Unflatten(-1, (self.n_gnn_toks, self.projector_out_channels)),
-        ).to(self.llm.device)
+        )
 
     def encode_graph(self, data):
         return self.gnn(data.x, data.edge_index, batch=data.batch)
@@ -61,8 +61,6 @@ class GLMLite(BaseGLM):
         data: Batch,
     ):
         self.llm.eval()
-
-        data = data.to(self.llm.device)
 
         node_id = data.node_id if hasattr(data, "node_id") else None
         context = data.context if hasattr(data, "context") else None
@@ -148,35 +146,3 @@ class GLMLite(BaseGLM):
                 return_dict_in_generate=True,
             )
         return self.llm.tokenizer.batch_decode(outputs, skip_special_tokens=True)
-
-class GLMLiteLightningModule(pl.LightningModule):
-    def __init__(self, model, lr=1e-3):
-        super().__init__()
-        self.model = model
-        self.lr = lr
-        # Set to False because we only care about the projector
-        self.strict_loading = False
-
-    def forward(self, batch):
-        return self.model(batch)
-
-    def training_step(self, batch, batch_idx):
-        loss = self(batch)
-        self.log("train_loss", loss)
-        return loss
-    
-    def validation_step(self, batch, batch_idx):
-        loss = self(batch)
-        self.log("val_loss", loss, batch_size=1, sync_dist=True)
-        return loss
-
-    def configure_optimizers(self):
-        # Only parameters with requires_grad=True will be optimized.
-        optimizer = torch.optim.AdamW(
-            filter(lambda p: p.requires_grad, self.model.parameters()), lr=self.lr
-        )
-        return optimizer
-
-    def state_dict(self):
-        # Don't save the llm//gnn, it is not being trained
-        return {k: v for k, v in super().state_dict().items() if "projector" in k}

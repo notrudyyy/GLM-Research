@@ -147,7 +147,7 @@ class GraphSAGE(torch.nn.Module):
         return x
 
     @torch.no_grad()
-    def inference(self, x_all, subgraph_loader, device):
+    def inference(self, x_all, subgraph_loader):
         pbar = tqdm(total=len(subgraph_loader.dataset) * len(self.convs))
         pbar.set_description("Evaluating")
 
@@ -157,8 +157,8 @@ class GraphSAGE(torch.nn.Module):
         for i, conv in enumerate(self.convs):
             xs = []
             for batch in subgraph_loader:
-                x = x_all[batch.n_id.to(x_all.device)].to(device)
-                x = conv(x, batch.edge_index.to(device))
+                x = x_all[batch.n_id]
+                x = conv(x, batch.edge_index)
                 if i < len(self.convs) - 1:
                     x = x.relu_()
                 xs.append(x[: batch.batch_size].cpu())

@@ -98,7 +98,7 @@ def train_with_lightning(
         max_epochs=epochs,
         log_every_n_steps=100,
         accelerator=FLAGS.accelerator,
-        devices=FLAGS.num_gpus,
+        devices="auto",
         strategy=strategy,
         callbacks=[checkpoint_callback],
         logger=wandb_logger,
@@ -109,7 +109,6 @@ def train_with_lightning(
 
 def evaluate(model: BaseGLM, loader, evaluator: DatasetEvaluator, graph_data=None):
     model.eval()
-    graph_data = graph_data.to(model.llm.device) if graph_data else None
     # preds = []
     # gts = []
     max_tok_len = evaluator.max_class_toklen(model.llm.tokenizer)
@@ -128,7 +127,6 @@ def evaluate(model: BaseGLM, loader, evaluator: DatasetEvaluator, graph_data=Non
             if i >= num_samples:
                 break
 
-            data = data.to(model.llm.device)
             out_seq = model.inference(
                 data, max_out_tokens=max_tok_len, graph_data=graph_data
             )[0]
@@ -143,11 +141,6 @@ def evaluate(model: BaseGLM, loader, evaluator: DatasetEvaluator, graph_data=Non
 
 def main(argv):
     """Main function to run the training process."""
-    torch.multiprocessing.set_start_method("fork", force=True)
-    if FLAGS.num_gpus > 1:
-        local_rank = int(os.environ.get("LOCAL_RANK", 0))
-        torch.cuda.set_device(f"cuda:{local_rank}")
-
     del argv  # Unused.
 
     # Set logging level

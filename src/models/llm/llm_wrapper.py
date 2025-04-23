@@ -48,7 +48,6 @@ class LLM(torch.nn.Module):
 
         kwargs = dict(revision='main')
         kwargs['low_cpu_mem_usage'] = True
-        kwargs['device_map'] = f"cuda:{torch.cuda.current_device()}"
         kwargs['torch_dtype'] = dtype
 
         print(f"Setting up '{model_name}' with configuration: {kwargs}")
@@ -61,8 +60,12 @@ class LLM(torch.nn.Module):
         self.llm = AutoModelForCausalLM.from_pretrained(model_name, **kwargs)
         self.word_embedding = self.llm.model.get_input_embeddings()
 
-        self.device = self.llm.device
-        self.autocast_context = torch.amp.autocast(device_type="cuda", dtype=dtype)
+        bos_token_id = self.tokenizer(BOS, add_special_tokens=False, return_tensors='pt').input_ids[0]
+        bos_embed = self.word_embedding(bos_token_id)
+        self.register_buffer('bos_embeds', bos_embed)
+
+        pad_embed = self.word_embedding(torch.tensor(self.tokenizer.pad_token_id)).unsqueeze(0)
+        self.register_buffer('pad_embeds', pad_embed)
 
     def _encode_inputs(
         self,
@@ -75,17 +78,7 @@ class LLM(torch.nn.Module):
             context = self.tokenizer(context, add_special_tokens=False)
 
         eos_user_tokens = self.tokenizer(EOS_USER, add_special_tokens=False)
-        bos_token = self.tokenizer(
-            BOS,
-            add_special_tokens=False,
-            return_tensors='pt',
-        ).input_ids[0].to(self.device)
-        bos_embeds = self.word_embedding(bos_token)
-        pad_token = torch.tensor(self.tokenizer.pad_token_id,
-                                 device=self.device)
-        pad_embeds = self.word_embedding(pad_token).unsqueeze(0)
-        return (batch_size, questions, context, eos_user_tokens, bos_embeds,
-                pad_embeds)
+        return batch_size, questions, context, eos_user_tokens, self.bos_embeds, self.pad_embeds
 
     def _label_input_ids(
         self,
@@ -119,14 +112,14 @@ class LLM(torch.nn.Module):
         embedding: Optional[List[Tensor]] = None,
     ) -> Tensor:
         inputs_embeds = self.word_embedding(
-            torch.tensor(input_ids, device=self.device))
+            torch.tensor(input_ids, dtype=torch.long)
+        )
 
         to_cat = [bos_embeds]
         if embedding is not None and embedding[i] is not None:
             to_cat.append(embedding[i])
         to_cat.append(inputs_embeds)
-        
-        return torch.cat(to_cat, dim=0).to(self.device)
+        return torch.cat(to_cat, dim=0)
 
     def _append_embeds(
         self,
@@ -151,7 +144,7 @@ class LLM(torch.nn.Module):
         batch_attention_mask: List[List[int]],
         batch_label_input_ids: Optional[List[List[int]]] = None,
     ) -> tuple:
-        max_length = max([x.size(0) for x in batch_inputs_embeds])
+        max_length = max(x.size(0) for x in batch_inputs_embeds)
         batch_size = len(batch_inputs_embeds)
         for i in range(batch_size):
             pad = max_length - batch_inputs_embeds[i].size(0)
@@ -161,14 +154,13 @@ class LLM(torch.nn.Module):
             ])
             batch_attention_mask[i] = [0] * pad + batch_attention_mask[i]
             if batch_label_input_ids is not None:
-                tmp = [IGNORE_INDEX] * pad + batch_label_input_ids[i]
-                batch_label_input_ids[i] = tmp
+                batch_label_input_ids[i] = [IGNORE_INDEX] * pad + batch_label_input_ids[i]
+
         inputs_embeds = torch.stack(batch_inputs_embeds, dim=0)
-        attention_mask = torch.tensor(batch_attention_mask, device=self.device)
+        attention_mask = torch.tensor(batch_attention_mask).to(inputs_embeds).long()
         label_input_ids = None
         if batch_label_input_ids is not None:
-            label_input_ids = torch.tensor(batch_label_input_ids,
-                                           device=self.device)
+            label_input_ids = torch.tensor(batch_label_input_ids).to(inputs_embeds).long()
         return inputs_embeds, attention_mask, label_input_ids
 
     def _get_embeds(
@@ -245,13 +237,12 @@ class LLM(torch.nn.Module):
         inputs_embeds, attention_mask, label_input_ids = self._get_embeds(
             question, context, embedding, answer)
 
-        with self.autocast_context:
-            outputs = self.llm(
-                inputs_embeds=inputs_embeds,
-                attention_mask=attention_mask,
-                return_dict=True,
-                labels=label_input_ids,
-            )
+        outputs = self.llm(
+            inputs_embeds=inputs_embeds,
+            attention_mask=attention_mask,
+            return_dict=True,
+            labels=label_input_ids,
+        )
         return outputs.loss
 
     @torch.no_grad()
@@ -279,19 +270,18 @@ class LLM(torch.nn.Module):
         inputs_embeds, attention_mask, _ = self._get_embeds(
             question, context, embedding)
 
-        bos_token = self.tokenizer(
+        bos_token_id = self.tokenizer(
             BOS,
             add_special_tokens=False,
         ).input_ids[0]
 
-        with self.autocast_context:
-            outputs = self.llm.generate(
-                inputs_embeds=inputs_embeds,
-                bos_token_id=bos_token,
-                max_new_tokens=max_tokens,
-                attention_mask=attention_mask,
-                use_cache=True,
-            )
+        outputs = self.llm.generate(
+            inputs_embeds=inputs_embeds,
+            bos_token_id=bos_token_id,
+            max_new_tokens=max_tokens,
+            attention_mask=attention_mask,
+            use_cache=True,
+        )
 
         return self.tokenizer.batch_decode(outputs, skip_special_tokens=True)
 

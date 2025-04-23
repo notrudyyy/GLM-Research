@@ -32,19 +32,9 @@ class LLMOnly(BaseGLM):
         n_gnn_toks: int = 1,
         pretrain_path: str = None,
     ) -> None:
-
-        # with open(f"{pretrain_path}_model_params.json", "r") as f:
-        #     param_dict = json.load(f)
-
-        # gnn = GAT(**param_dict).to(llm.device)
-
-        # # load state dict
-        # state_dict = torch.load(f"{pretrain_path}_model.pth", weights_only=False)
-        # gnn.load_state_dict(state_dict)
         super().__init__(
             llm, use_lora=use_lora, projector_out_channels=0, n_gnn_toks=0, gnn=None
         )
-        # super().__init__(llm, gnn, use_lora, 0, 0)
 
         self.prepare_projector()
 
@@ -59,7 +49,7 @@ class LLMOnly(BaseGLM):
                 projector_in_channels, self.projector_out_channels * self.n_gnn_toks
             ),
             torch.nn.Unflatten(-1, (self.n_gnn_toks, self.projector_out_channels)),
-        ).to(self.llm.device)
+        )
 
     def encode_graph(self, data):
         return self.gnn(data.x, data.edge_index, batch=data.batch)
@@ -69,8 +59,6 @@ class LLMOnly(BaseGLM):
         data: Batch,
     ):
         self.llm.eval()
-
-        data = data.to(self.llm.device)
 
         node_id = data.node_id if hasattr(data, "node_id") else None
         context = data.context if hasattr(data, "context") else None
@@ -87,10 +75,6 @@ class LLMOnly(BaseGLM):
         # Handle questions without node features:
         batch_unique = data.batch.unique()
         batch_size = len(data.question)
-        # if len(batch_unique) < batch_size:
-        #     xs = [xs[i] if i in batch_unique else None for i in range(batch_size)]
-
-        # print(xs.shape)
         (
             inputs_embeds,
             attention_mask,
@@ -141,36 +125,3 @@ class LLMOnly(BaseGLM):
                 return_dict_in_generate=True,
             )
         return self.llm.tokenizer.batch_decode(outputs, skip_special_tokens=True)
-
-
-class LLMOnlyLightningModule(pl.LightningModule):
-    def __init__(self, model, lr=1e-3):
-        super().__init__()
-        self.model = model
-        self.lr = lr
-        # Set to False because we only care about the projector
-        self.strict_loading = False
-
-    def forward(self, batch):
-        return self.model(batch)
-
-    def training_step(self, batch, batch_idx):
-        loss = self(batch)
-        self.log("train_loss", loss)
-        return loss
-
-    def validation_step(self, batch, batch_idx):
-        loss = self(batch)
-        self.log("val_loss", loss, batch_size=1, sync_dist=True)
-        return loss
-
-    def configure_optimizers(self):
-        # Only parameters with requires_grad=True will be optimized.
-        optimizer = torch.optim.AdamW(
-            filter(lambda p: p.requires_grad, self.model.parameters()), lr=self.lr
-        )
-        return optimizer
-
-    def state_dict(self):
-        # Don't save the llm//gnn, it is not being trained
-        return {k: v for k, v in super().state_dict().items() if "projector" in k}
