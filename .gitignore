@@ -22,7 +22,7 @@ __pycache__/
 /datasets/
 
 /models/
-
+get_norms.py
 probe_*.json
 
 *.pth
