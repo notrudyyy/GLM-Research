@@ -16,7 +16,7 @@ from src.models.glm.base import BaseGLM
 from src.models import get_glm, get_glm_lightning_module
 from src.data import get_dataset
 from src.models.llm.llm_wrapper import LLM
-from src.utils import remove_hook_from_module, load_llm_params
+from src.utils import initialize_model, load_dataset, split_dataset, create_dataloaders
 
 # Define command-line flags
 FLAGS = flags.FLAGS
@@ -29,9 +29,14 @@ flags.DEFINE_string(
     "Dataset used for training (used for checkpoint path formatting).",
 )
 flags.DEFINE_string(
+    "dataset",
+    "cora",
+    "Dataset used for training (used for checkpoint path formatting).",
+)
+flags.DEFINE_string(
     "target_dataset", "pubmed", "Target dataset for zero-shot transfer evaluation."
 )
-flags.DEFINE_string("target_root", "datasets", "Root directory for target dataset.")
+flags.DEFINE_string("root", "datasets", "Root directory for target dataset.")
 flags.DEFINE_string(
     "save_dir", "models", "Directory where the model checkpoints are saved."
 )
@@ -59,60 +64,11 @@ flags.DEFINE_integer("n_gnn_toks", 10, "Number of GNN tokens to pass to the LLM.
 flags.DEFINE_string(
     "logging_level", "INFO", "Logging level: DEBUG, INFO, WARNING, ERROR, or CRITICAL."
 )
-flags.DEFINE_integer("max_samples", -1, "Maximum number of samples to evaluate (-1 for all).")
+flags.DEFINE_integer(
+    "max_samples", -1, "Maximum number of samples to evaluate (-1 for all)."
+)
 
 llm_name_map = json.load(open("src/llm_name_map.json", "r"))
-
-
-def load_target_dataset(root: str, dataset_name: str):
-    """
-    Loads and verifies the target dataset.
-
-    Args:
-        root (str): Root directory containing the dataset folder.
-        dataset_name (str): Name of the target dataset.
-
-    Returns:
-        dataset: The loaded dataset.
-
-    Raises:
-        FileNotFoundError: If processed dataset files are missing.
-    """
-    # For illustration we are reusing the CoraDataset.
-    # If your target dataset is different, import and use the appropriate dataset class.
-    dataset = get_dataset(dataset_name)(root=root)
-
-    # Check that the processed files exist (assuming two processed files as in training)
-    graph_file = dataset.processed_paths[0]
-    data_list_file = dataset.processed_paths[1]
-    if not (os.path.exists(graph_file) and os.path.exists(data_list_file)):
-        logging.error(
-            "Processing failed: Processed files not found for target dataset '%s'.",
-            dataset_name,
-        )
-        raise FileNotFoundError(
-            "Processed dataset files are missing for target dataset."
-        )
-
-    logging.info("Target dataset '%s' loaded successfully.", dataset_name)
-    return dataset
-
-
-def split_dataset(dataset, seed: int):
-    """
-    Splits the dataset into train, validation, and test subsets.
-    For zero-shot transfer, only the test split is used.
-    """
-    split = dataset.split(seed=seed)
-    test_dataset = [dataset[i] for i in split["test"]]
-    logging.info("Target dataset split: %d samples for testing.", len(test_dataset))
-    return test_dataset
-
-
-def create_test_dataloader(test_dataset):
-    test_loader = DataLoader(test_dataset, shuffle=False)
-    logging.info("Test DataLoader created.")
-    return test_loader
 
 
 def evaluate(model: BaseGLM, loader, evaluator: DatasetEvaluator):
@@ -146,62 +102,12 @@ def evaluate(model: BaseGLM, loader, evaluator: DatasetEvaluator):
     return metrics
 
 
-def load_glm_for_zero_shot():
-    """
-    Initializes the GLM in the same way as during training.
-
-    Returns:
-        A Lightning module wrapping the GLM.
-    """
-    # Load the LLM parameters mapping from file.
-    llm_params = load_llm_params(FLAGS.llm_params_file)
-    if FLAGS.llm_model_name not in llm_params:
-        logging.error(
-            "LLM model name '%s' not found in parameters mapping.", FLAGS.llm_model_name
-        )
-        raise ValueError(
-            f"LLM model name '{FLAGS.llm_model_name}' not found in parameters mapping."
-        )
-    llm_num_params = llm_params[FLAGS.llm_model_name]
-    logging.info(
-        "Using LLM model '%s' with %s parameters.", FLAGS.llm_model_name, llm_num_params
-    )
-
-    # Initialize LLM with specified parameters.
-    llm = LLM(
-        model_name=llm_name_map[FLAGS.llm_model_name],
-        num_params=llm_num_params,
-    )
-    remove_hook_from_module(llm, recurse=True)
-
-    # Use the source dataset for constructing the pretrain path.
-    pretrain_path = f"{FLAGS.save_dir}/{FLAGS.method}/pretrain_{FLAGS.source_dataset}_seed_{FLAGS.seed}"
-
-    # Initialize GLM.
-    glm = get_glm(method=FLAGS.method)(
-        llm=llm,
-        projector_out_channels=llm.llm.config.hidden_size,
-        n_gnn_toks=FLAGS.n_gnn_toks,
-        pretrain_path=pretrain_path,
-    )
-
-    # Freeze LLM and GNN parameters.
-    for param in glm.llm.parameters():
-        param.requires_grad = False
-    for param in glm.gnn.parameters():
-        param.requires_grad = False
-
-    # Wrap the model in a Lightning module.
-    lightning_module = get_glm_lightning_module(method=FLAGS.method)(
-        model=glm, lr=FLAGS.lr
-    )
-    logging.info("GLM initialized and wrapped in Lightning module successfully.")
-    return lightning_module
-
-
 def main(argv):
     del argv  # Unused
-
+    
+    # set the dataset flag to be the source dataset
+    FLAGS.dataset = FLAGS.source_dataset
+    
     # Set logging level.
     numeric_level = getattr(logging, FLAGS.logging_level.upper(), None)
     if not isinstance(numeric_level, int):
@@ -210,15 +116,24 @@ def main(argv):
 
     # Load target dataset for zero-shot evaluation.
     try:
-        target_dataset = load_target_dataset(
-            root=FLAGS.target_root, dataset_name=FLAGS.target_dataset
+        target_dataset = load_dataset(
+            root=FLAGS.root, dataset=FLAGS.target_dataset
         )
     except Exception as e:
         logging.error("Failed to load target dataset: %s", e)
         return
 
-    test_dataset = split_dataset(target_dataset, FLAGS.seed)
-    test_loader = create_test_dataloader(test_dataset)
+    _, _, test_dataset = split_dataset(
+        target_dataset, seed=FLAGS.seed
+    )  # Use the same seed for reproducibility.
+
+    _, _, test_loader = create_dataloaders(
+        train_dataset=None,
+        val_dataset=None,
+        test_dataset=test_dataset,
+        batch_size=1,
+        num_workers=FLAGS.num_workers,
+    )
 
     # Construct the checkpoint path using the source dataset name and seed.
     checkpoint_path = os.path.join(
@@ -231,7 +146,10 @@ def main(argv):
         return
 
     # Initialize the GLM the same way as during training.
-    lightning_module = load_glm_for_zero_shot()
+    lightning_module = initialize_model(
+        lr=FLAGS.lr,
+        graph_data=target_dataset.graph_data,
+    )
 
     # Load the checkpoint weights into the Lightning module.
     model_module = type(lightning_module).load_from_checkpoint(
@@ -250,13 +168,11 @@ def main(argv):
     # Evaluate the model on the target dataset (zero-shot).
     metrics = evaluate(model_module.model, test_loader, evaluator)
     logging.info(
-        "Zero-shot transfer test accuracy on dataset '%s':",
-        FLAGS.target_dataset
+        "Zero-shot transfer test accuracy on dataset '%s':", FLAGS.target_dataset
     )
     # log each metric separately
     for metric, value in metrics.items():
         logging.info(str(metric) + ": " + str(value))
-
 
 
 if __name__ == "__main__":

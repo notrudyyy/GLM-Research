@@ -23,7 +23,7 @@ llm_name_map = json.load(open("src/llm_name_map.json", "r"))
 
 
 ### DATASET UTILITIES ###
-def load_dataset(root: str) -> BaseDataset:
+def load_dataset(root: str, dataset=None) -> BaseDataset:
     """Loads and verifies the dataset.
 
     Args:
@@ -35,8 +35,9 @@ def load_dataset(root: str) -> BaseDataset:
     Raises:
         AssertionError: If processing fails.
     """
+    dataset_name = dataset if dataset else FLAGS.dataset
     try:
-        dataset = get_dataset(FLAGS.dataset)(root=root)
+        dataset = get_dataset(dataset_name)(root=root)
         if dataset.type == "node":
             dataset.graph_data.share_memory_()
     except AssertionError as error:
@@ -87,26 +88,38 @@ def create_dataloaders(
     Returns:
         tuple: train_loader, val_loader, test_loader.
     """
-    
-    train_loader = DataLoader(
-        train_dataset,
-        batch_size=batch_size,
-        shuffle=True,
-        num_workers=num_workers,
-        persistent_workers=True,
+
+    train_loader = (
+        DataLoader(
+            train_dataset,
+            batch_size=batch_size,
+            shuffle=True,
+            num_workers=num_workers,
+            persistent_workers=True,
+        )
+        if train_dataset is not None
+        else None
     )
-    val_loader = DataLoader(
-        val_dataset,
-        num_workers=num_workers,
-        shuffle=False,
-        batch_size=batch_size,
-        persistent_workers=True,
+    val_loader = (
+        DataLoader(
+            val_dataset,
+            num_workers=num_workers,
+            shuffle=False,
+            batch_size=batch_size,
+            persistent_workers=True,
+        )
+        if val_dataset is not None
+        else None
     )
-    test_loader = DataLoader(
-        test_dataset,
-        num_workers=num_workers,
-        shuffle=False,
-        persistent_workers=True,
+    test_loader = (
+        DataLoader(
+            test_dataset,
+            num_workers=num_workers,
+            shuffle=False,
+            persistent_workers=True,
+        )
+        if test_dataset is not None
+        else None
     )
     logging.info("Data loaders created.")
     return train_loader, val_loader, test_loader
@@ -163,7 +176,9 @@ def initialize_model(lr: float, graph_data=None) -> pl.LightningModule:
         for param in glm.gnn.parameters():
             param.requires_grad = False
 
-    model = get_glm_lightning_module(method=FLAGS.method)(model=glm, lr=lr, graph_data=graph_data)
+    model = get_glm_lightning_module(method=FLAGS.method)(
+        model=glm, lr=lr, graph_data=graph_data
+    )
     logging.info("Model initialized successfully.")
 
     # print all parameters that are being trained
