@@ -45,7 +45,7 @@ class PhotoDataset(BaseDataset):
 
         graph = torch.load(f"{raw_path}/pyg_graph.pt")
         
-        graph.x = np.load("/home/akshit.sinha/multimodal_explainability/datasets/photo/raw/Photo_roberta_base_512_cls.npy")
+        graph.x = np.load(f"{raw_path}/raw/Photo_roberta_base_512_cls.npy")
         # convert to torch tensor
         graph.x = torch.tensor(graph.x, dtype=torch.float32)
             
