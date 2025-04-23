@@ -5,7 +5,6 @@ from src.data.clegr import CLEGRFactsDataset, CLEGRReasoningDataset
 from src.data.computers import ComputersDataset
 from src.data.history import HistoryDataset
 from src.data.photo import PhotoDataset
-from src.data.collators import CLEGRNodeDataLoaderCollator
 # from torch_geometric.loader import DataLoader
 from torch.utils.data import DataLoader
 

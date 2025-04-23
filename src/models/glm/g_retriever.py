@@ -61,8 +61,8 @@ class GRetriever(BaseGLM):
             except KeyError:
                 raise KeyError(f"Dataset {dataset_name} not found in g_ret_params.json")
 
-        # gnn = GAT(**param_dict).to(llm.device)
-        gnn = GraphSAGE(**param_dict).to(llm.device)
+        # gnn = GAT(**param_dict)
+        gnn = GraphSAGE(**param_dict)
 
         super().__init__(llm, gnn, use_lora, projector_out_channels, n_gnn_toks)
 
@@ -80,7 +80,7 @@ class GRetriever(BaseGLM):
             ),
             # torch.nn.ReLU(),
             torch.nn.Unflatten(-1, (self.mlp_out_tokens, self.mlp_out_channels)),
-        ).to(self.llm.device)
+        )
 
     def encode_graph(self, data):
         return self.gnn(
@@ -93,8 +93,6 @@ class GRetriever(BaseGLM):
         graph_data: Optional[Data] = None,
     ):
         self.llm.eval()
-
-        data = data.to(self.llm.device)
 
         node_id = data.node_id if hasattr(data, "node_id") else None
         context = data.context if hasattr(data, "context") else None
@@ -153,8 +151,6 @@ class GRetriever(BaseGLM):
     ):
         self.llm.eval()
 
-        data = data.to(self.llm.device)
-
         # Extract optional fields if they exist.
         node_id = data.node_id if hasattr(data, "node_id") else None
         context = data.context if hasattr(data, "context") else None
@@ -203,43 +199,3 @@ class GRetriever(BaseGLM):
                 return_dict_in_generate=True,
             )
         return self.llm.tokenizer.batch_decode(outputs, skip_special_tokens=True)
-
-
-class GRetrieverLightningModule(pl.LightningModule):
-    def __init__(self, model, lr=1e-3, graph_data=None):
-        super().__init__()
-        self.model = model
-        self.lr = lr
-        # Set to False because we only care about the projector
-        self.strict_loading = False
-        self.graph_data = graph_data
-        if graph_data is not None:
-            self.graph_data = graph_data.to(self.model.llm.device)
-
-    def forward(self, batch):
-        return self.model(batch, self.graph_data)
-
-    def training_step(self, batch, batch_idx):
-        loss = self(batch)
-        self.log("train_loss", loss)
-        return loss
-
-    def validation_step(self, batch, batch_idx):
-        loss = self(batch)
-        self.log("val_loss", loss, batch_size=1, sync_dist=True)
-        return loss
-
-    def configure_optimizers(self):
-        # Only parameters with requires_grad=True will be optimized.
-        optimizer = torch.optim.AdamW(
-            filter(lambda p: p.requires_grad, self.model.parameters()), lr=self.lr
-        )
-        return optimizer
-
-    def state_dict(self):
-        # Don't save the llm, it is not being trained
-        return {
-            k: v
-            for k, v in super().state_dict().items()
-            if "projector" in k or "gnn" in k
-        }

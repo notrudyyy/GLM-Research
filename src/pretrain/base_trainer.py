@@ -10,14 +10,12 @@ class GNNTrainer:
         self,
         model: nn.Module,
         dataset,
-        device: torch.device,
         task_level: Literal["node", "graph"],
         FLAGS,
         param_dict,
     ):
         self.model = model
         self.dataset = dataset
-        self.device = device
         self.task_level = task_level
         self.FLAGS = FLAGS
         self.param_dict = param_dict

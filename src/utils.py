@@ -9,13 +9,12 @@ import lightning as pl
 
 
 # Import project modules
-from src.data import get_dataset
+from src.data import get_datamodule
 from src.data.base import BaseDataset
 from src.data.evaluators.evaluator import DatasetEvaluator
 from src.models.glm.base import BaseGLM
 from src.models.llm.llm_wrapper import LLM
 from src.models import get_glm, get_glm_lightning_module
-from src.data import NodeDataLoaderCollator, get_dataset
 
 FLAGS = flags.FLAGS
 

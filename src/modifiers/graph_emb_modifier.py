@@ -12,14 +12,13 @@ class GraphEmbModifier(Modifier):
 
     def __call__(self, question_inputs, context_inputs, graph_embs_list, tokenizer: AutoTokenizer):
         new_graph_embs = []
-        device = graph_embs_list[0].device
 
         with torch.no_grad():
-            filler_inputs = tokenizer(self.filler, return_tensors="pt", add_special_tokens=False).input_ids[0].to(device)
+            filler_inputs = tokenizer(self.filler, return_tensors="pt", add_special_tokens=False).input_ids[0].to(graph_embs_list[0])
             filler_emb = self.llm_emb(filler_inputs)
             if filler_emb.dim() > 1:
                 filler_emb = torch.mean(filler_emb, dim=0)
-            filler_emb = filler_emb.to(device)
+            filler_emb = filler_emb.to(graph_embs_list[0])
 
         for graph_embs in graph_embs_list:
             num_embs = len(graph_embs)

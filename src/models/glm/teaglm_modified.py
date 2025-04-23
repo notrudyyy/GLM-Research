@@ -37,7 +37,7 @@ class TEA_GLM_CLIP(BaseGLM):
         with open(f"{pretrain_path}_{llm_name}_model_params.json", "r") as f:
             param_dict = json.load(f)
 
-        gnn = GraphSAGE(**param_dict).to(llm.device)
+        gnn = GraphSAGE(**param_dict)
         # load state dict
 
         state_dict = torch.load(
@@ -60,7 +60,7 @@ class TEA_GLM_CLIP(BaseGLM):
                 self.projector_out_channels * self.n_gnn_toks
             ),  # Added LayerNorm
             torch.nn.Unflatten(-1, (self.n_gnn_toks, self.projector_out_channels)),
-        ).to(self.llm.device)
+        )
 
     def encode_graph(self, data):
         return self.gnn(data.x, data.edge_index, batch=data.batch)
@@ -71,8 +71,6 @@ class TEA_GLM_CLIP(BaseGLM):
         graph_data: Optional[Data] = None,
     ):
         self.llm.eval()
-
-        data = data.to(self.llm.device)
 
         node_id = data.node_id if hasattr(data, "node_id") else None
         context = data.context if hasattr(data, "context") else None
@@ -128,8 +126,6 @@ class TEA_GLM_CLIP(BaseGLM):
     def inference(self, data, max_out_tokens: int, modifier: Optional[Modifier] = None):
         self.llm.eval()
 
-        data = data.to(self.llm.device)
-
         # Extract optional fields if they exist.
         node_id = data.node_id if hasattr(data, "node_id") else None
         context = data.context if hasattr(data, "context") else None
@@ -173,64 +169,3 @@ class TEA_GLM_CLIP(BaseGLM):
                 return_dict_in_generate=True,
             )
         return self.llm.tokenizer.batch_decode(outputs, skip_special_tokens=True)
-
-
-class TEA_GLM_CLIP_LightningModule(pl.LightningModule):
-    # Added clip_norm_val with a default value
-    def __init__(self, model, lr=1e-3, clip_norm_val=2.0, graph_data=None):
-        super().__init__()
-        self.model = model
-        self.lr = lr
-        self.clip_norm_val = clip_norm_val
-        self.graph_data = graph_data
-
-        # Set to False for manual optimization
-        self.strict_loading = False
-        self.automatic_optimization = False  # Disabled automatic optimization
-
-    def forward(self, batch):
-        return self.model(batch, self.graph_data)
-
-    # Modified training_step for manual optimization and clipping
-    def training_step(self, batch, batch_idx):
-        # Get the optimizer
-        optimizer = self.optimizers()
-
-        # Manual optimization steps
-        optimizer.zero_grad()  # Zero gradients before forward pass
-
-        # Forward pass and loss calculation
-        loss = self(batch)
-
-        # Backward pass
-        self.manual_backward(loss)  # Used manual_backward
-
-        # Applied gradient clipping ONLY to the projector parameters
-        torch.nn.utils.clip_grad_norm_(
-            self.model.projector.parameters(), max_norm=self.clip_norm_val
-        )
-
-        # Optimizer step
-        optimizer.step()
-
-        # Log the loss
-        self.log("train_loss", loss)
-
-        return loss
-
-    # validation_step remains the same
-    def validation_step(self, batch, batch_idx):
-        loss = self(batch)
-        self.log("val_loss", loss, batch_size=1, sync_dist=True)
-        return loss
-
-    def configure_optimizers(self):
-        # Only parameters with requires_grad=True will be optimized.
-        optimizer = torch.optim.AdamW(
-            filter(lambda p: p.requires_grad, self.model.parameters()), lr=self.lr
-        )
-        return optimizer
-
-    def state_dict(self):
-        # Don't save the llm//gnn, it is not being trained
-        return {k: v for k, v in super().state_dict().items() if "projector" in k}

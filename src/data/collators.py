@@ -42,16 +42,15 @@ class CLEGRNodeDataLoaderCollator:
         def get_embedding(words):
             # Use the preprocessor LLM and tokenizer to get the embedding
             # tokenize the words
-            device = self.preprocessor_llm.device
             input_ids = self.preprocessor_tokenizer(
                 words,
                 add_special_tokens=False,
                 return_tensors="pt",
-            ).input_ids.squeeze(1).to(device)
+            ).input_ids.squeeze(1)
 
             # get the embeddings
             with torch.no_grad():
-                embeddings = self.word_embedding(input_ids).to(device)
+                embeddings = self.word_embedding(input_ids)
                 
             if embeddings.ndim == 3:
                 embeddings = embeddings.mean(axis=1)
@@ -74,17 +73,15 @@ class CLEGRNodeDataLoaderCollator:
         # Extract graph data from the first item
         first_item = data_list[0]
         x, edge_index, y = first_item.x, first_item.edge_index, first_item.y
-        device = x.device
 
-        # Standard batch collation (create the batch on CPU and then later move fields to the correct device)
+        # Standard batch collation
         batch = Batch.from_data_list(data_list)
 
         num_samples = x.shape[0]
         num_features = 6
         embedding_dim = 3072
 
-        # Preallocate the tensor on the same device as x for efficiency.
-        x_embed = torch.zeros((num_samples, num_features * embedding_dim), device=device)
+        x_embed = torch.zeros((num_samples, num_features * embedding_dim))
 
         # Fill in the embedding tensor for each feature column block
         for feature_idx in range(num_features):
@@ -92,15 +89,14 @@ class CLEGRNodeDataLoaderCollator:
             for sample_idx in range(num_samples):
                 # Ensure the index is obtained from a CPU tensor
                 idx = int(x[sample_idx, feature_idx].detach().cpu().item())
-                # Retrieve the cached embedding and move it to the target device
-                emb = self.cache_embeddings[feature_idx][idx].to(device)
+                emb = self.cache_embeddings[feature_idx][idx]
                 embeddings.append(emb)
             # Stack the embeddings and assign them to the appropriate slice of x_embed
             x_embed[:, feature_idx * embedding_dim:(feature_idx + 1) * embedding_dim] = torch.stack(embeddings, dim=0)
 
         batch.x = x_embed
-        batch.edge_index = edge_index.to(device)
-        batch.y = y.to(device)
+        batch.edge_index = edge_index
+        batch.y = y
 
         print(batch)
         print(batch.shape)

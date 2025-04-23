@@ -100,7 +100,7 @@ class CLEGRFactsDataset(BaseDataset):
         with open(self.processed_paths[1], "wb") as f:
             pickle.dump(feature_mappers, f)
         
-    def split(self, seed, split_ratio = (0.6, 0.2, 0.2)):
+    def split(self, split_ratio = (0.6, 0.2, 0.2)):
         train_size = int(len(self) * split_ratio[0])
         val_size = int(len(self) * split_ratio[1])
         test_size = len(self) - train_size - val_size

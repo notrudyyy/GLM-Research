@@ -135,7 +135,6 @@ def evaluate(model: BaseGLM, loader, evaluator: DatasetEvaluator):
             if i >= num_samples:
                 break
 
-            data = data.to(model.llm.device)
             out_seq = model.inference(data, max_out_tokens=max_tok_len)[0]
             evaluator(data, out_seq)
 
