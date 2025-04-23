@@ -4,6 +4,9 @@ from .pubmed_evaluator import PubMedEvaluator
 from .expla_evaluator import ExplaGraphsEvaluator
 from .clegr_evaluator import CLEGREvaluator
 from .computers_evaluator import ComputersEvaluator
+from .history_evaluator import HistoryEvaluator
+from .photo_evaluator import PhotoEvaluator
+
 
 def get_evaluator(dataset_name: str) -> DatasetEvaluator:
     mapper = {
@@ -13,6 +16,8 @@ def get_evaluator(dataset_name: str) -> DatasetEvaluator:
         "clegr-facts": CLEGREvaluator,
         "clegr-reasoning": CLEGREvaluator,
         "computers": ComputersEvaluator,
+        "history": HistoryEvaluator,
+        "photo": PhotoEvaluator,
     }
 
     if dataset_name not in mapper:
