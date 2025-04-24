@@ -1,5 +1,3 @@
-import warnings
-from contextlib import nullcontext
 from typing import Any, Dict, List, Optional
 
 import torch
@@ -11,6 +9,9 @@ try:
     from transformers.tokenization_utils_base import BatchEncoding
 except ImportError:
     BatchEncoding = Dict
+
+import api as litgptapi
+import litgpt.lora as litgptlora
 
 BOS = '<s>[INST]'
 EOS_USER = '[/INST]'
@@ -37,28 +38,38 @@ class LLM(torch.nn.Module):
     def __init__(
         self,
         model_name: str,
-        num_params: int,
-        dtype=torch.bfloat16,
+        use_lora: bool,
     ) -> None:
         super().__init__()
 
+
+        from transformers import AutoTokenizer
+
         self.model_name = model_name
-
-        from transformers import AutoModelForCausalLM, AutoTokenizer
-
-        kwargs = dict(revision='main')
-        kwargs['low_cpu_mem_usage'] = True
-        kwargs['torch_dtype'] = dtype
-
-        print(f"Setting up '{model_name}' with configuration: {kwargs}")
+        self.lora_config = None
+        if use_lora:
+            self.lora_config = config=litgptlora.Config(
+                lora_r=8,
+                lora_alpha=16,
+                lora_dropout=0.05,
+                lora_query=True,
+                lora_value=True,
+                bias=False,
+            )
+        self.llm = litgptapi.LLM.load(
+            model=model_name,
+            init="pretrained",
+            distribute=None,
+            lora_config=self.lora_config,
+        )
+        litgptlora.mark_only_lora_as_trainable(self.llm)
         self.tokenizer = AutoTokenizer.from_pretrained(
             model_name,
             use_fast=False,
         )
         self.tokenizer.pad_token_id = PAD_TOKEN_ID
         self.tokenizer.padding_side = PADDING_SIDE
-        self.llm = AutoModelForCausalLM.from_pretrained(model_name, **kwargs)
-        self.word_embedding = self.llm.model.get_input_embeddings()
+        self.word_embedding = self.llm.model.transformer.wte
 
         bos_token_id = self.tokenizer(BOS, add_special_tokens=False, return_tensors='pt').input_ids[0]
         bos_embed = self.word_embedding(bos_token_id)

@@ -1,20 +1,14 @@
 import json
-import os
 import torch
-from accelerate.hooks import AlignDevicesHook
 from absl import logging, flags
-from torch_geometric.loader import DataLoader
-from tqdm import tqdm
 import lightning as pl
 
 
 # Import project modules
 from src.data import get_datamodule
-from src.data.base import BaseDataset
 from src.data.evaluators.evaluator import DatasetEvaluator
 from src.models.glm.base import BaseGLM
-from src.models.llm.llm_wrapper import LLM
-from src.models import get_glm, get_glm_lightning_module
+from src.models import GenericModel
 
 FLAGS = flags.FLAGS
 
@@ -22,7 +16,7 @@ llm_name_map = json.load(open("src/llm_name_map.json", "r"))
 
 
 ### DATASET UTILITIES ###
-def load_dataset(root: str) -> BaseDataset:
+def load_dataset(root: str) -> pl.LightningDataModule:
     """Loads and verifies the dataset.
 
     Args:
@@ -35,9 +29,13 @@ def load_dataset(root: str) -> BaseDataset:
         AssertionError: If processing fails.
     """
     try:
-        dataset = get_dataset(FLAGS.dataset)(root=root)
-        if dataset.type == "node":
-            dataset.graph_data.share_memory_()
+        dataset = get_datamodule(
+            dataset_name=FLAGS.dataset,
+            root=root,
+            batch_size=FLAGS.batch_size,
+            num_workers=FLAGS.num_workers,
+            force_reload=FLAGS.force_reload,
+        )
     except AssertionError as error:
         logging.error("Error during processing: %s", error)
         raise
@@ -45,76 +43,10 @@ def load_dataset(root: str) -> BaseDataset:
     logging.info("Dataset processing successful.")
     return dataset
 
-
-def split_dataset(dataset, seed: int):
-    """Splits the dataset into train, validation, and test subsets.
-
-    Args:
-        dataset: The complete dataset.
-        seed: The random seed.
-
-    Returns:
-        tuple: train_dataset, val_dataset, test_dataset.
-    """
-    split = dataset.split(seed=seed)
-    train_dataset = [dataset[i] for i in split["train"]]
-    val_dataset = [dataset[i] for i in split["val"]]
-    test_dataset = [dataset[i] for i in split["test"]]
-
-    logging.info(
-        "Dataset split into train: %d, validation: %d, test: %d samples.",
-        len(train_dataset),
-        len(val_dataset),
-        len(test_dataset),
-    )
-
-    return train_dataset, val_dataset, test_dataset
-
-
-def create_dataloaders(
-    train_dataset, val_dataset, test_dataset, batch_size: int, num_workers: int
-):
-    """Creates DataLoader objects for training, validation, and testing.
-
-    Args:
-        train_dataset: Training dataset.
-        val_dataset: Validation dataset.
-        test_dataset: Test dataset.
-        batch_size (int): Batch size for training.
-        num_workers (int): Number of workers for the DataLoader.
-
-    Returns:
-        tuple: train_loader, val_loader, test_loader.
-    """
-    
-    train_loader = DataLoader(
-        train_dataset,
-        batch_size=batch_size,
-        shuffle=True,
-        num_workers=num_workers,
-        persistent_workers=True,
-    )
-    val_loader = DataLoader(
-        val_dataset,
-        num_workers=num_workers,
-        shuffle=False,
-        batch_size=batch_size,
-        persistent_workers=True,
-    )
-    test_loader = DataLoader(
-        test_dataset,
-        num_workers=num_workers,
-        shuffle=False,
-        persistent_workers=True,
-    )
-    logging.info("Data loaders created.")
-    return train_loader, val_loader, test_loader
-
-
 ############ MODEL UTILITIES ###########
 
 
-def initialize_model(lr: float, graph_data=None) -> pl.LightningModule:
+def initialize_model(lr: float) -> pl.LightningModule:
     """Initializes the model and Lightning module.
 
     Args:
@@ -126,43 +58,19 @@ def initialize_model(lr: float, graph_data=None) -> pl.LightningModule:
     Raises:
         ValueError: If the LLM model name is not found in the parameters dictionary.
     """
-    # Load the LLM parameters mapping from file
-    llm_params = load_llm_params(FLAGS.llm_params_file)
-    if FLAGS.llm_model_name not in llm_params:
-        logging.error(
-            "LLM model name '%s' not found in parameters mapping.", FLAGS.llm_model_name
-        )
-        raise ValueError(
-            f"LLM model name '{FLAGS.llm_model_name}' not found in parameters mapping."
-        )
-
-    llm_num_params = llm_params[FLAGS.llm_model_name]
-    logging.info(
-        "Using LLM model '%s' with %s parameters.", FLAGS.llm_model_name, llm_num_params
+    model = GenericModel(
+        model_name=FLAGS.method,
+        lr=lr,
+        llm_kwargs=dict(
+            model_name=llm_name_map[FLAGS.llm_model_name],
+            use_lora=FLAGS.use_lora
+        ),
+        glm_kwargs=dict(
+            n_gnn_toks=FLAGS.n_gnn_toks,
+            pretrain_path=f"{FLAGS.save_dir}/{FLAGS.method}/pretrain_{FLAGS.dataset}_seed_{FLAGS.seed}",
+        ),
     )
 
-    # Initialize LLM with specified parameters from flags
-    llm = LLM(
-        model_name=llm_name_map[FLAGS.llm_model_name],
-        num_params=llm_num_params,
-    )
-    remove_hook_from_module(llm, recurse=True)
-
-    glm = get_glm(method=FLAGS.method)(
-        llm=llm,
-        projector_out_channels=llm.llm.config.hidden_size,
-        n_gnn_toks=FLAGS.n_gnn_toks,
-        pretrain_path=f"{FLAGS.save_dir}/{FLAGS.method}/pretrain_{FLAGS.dataset}_seed_{FLAGS.seed}",
-    )
-
-    # Freeze LLM parameters.
-    for param in glm.llm.parameters():
-        param.requires_grad = False
-    if FLAGS.method not in ["g-retriever", "node-g-retriever", "llm-only"]:
-        for param in glm.gnn.parameters():
-            param.requires_grad = False
-
-    model = get_glm_lightning_module(method=FLAGS.method)(model=glm, lr=lr, graph_data=graph_data)
     logging.info("Model initialized successfully.")
 
     # print all parameters that are being trained
@@ -221,66 +129,3 @@ def run_inference(
 
     # Print the results in JSON format.
     print(json.dumps(results, indent=2))
-
-
-# https://github.com/Lightning-AI/pytorch-lightning/issues/19731
-# https://github.com/Lightning-AI/pytorch-lightning/discussions/17878
-def remove_hook_from_module(
-    module: torch.nn.Module, recurse=False, hook_cls=AlignDevicesHook
-):
-
-    if hasattr(module, "_hf_hook") and isinstance(module._hf_hook, hook_cls):
-        module._hf_hook.detach_hook(module)
-        delattr(module, "_hf_hook")
-
-        if hasattr(module, "_old_forward"):
-            module.forward = module._old_forward
-            delattr(module, "_old_forward")
-
-    if recurse:
-        for child in module.children():
-            remove_hook_from_module(child, recurse)
-
-    return module
-
-
-def load_llm_params(file_path: str) -> dict:
-    """
-    Loads the LLM parameters mapping from a JSON file.
-
-    The JSON file should contain a dictionary mapping LLM model names to their
-    respective number of parameters, e.g.:
-
-        {
-            "microsoft/Phi-3.5-mini-instruct": 2,
-            "another/model-name": 4
-        }
-
-    Args:
-        file_path (str): Path to the JSON file.
-
-    Returns:
-        dict: Mapping from LLM model names to number of parameters.
-
-    Raises:
-        FileNotFoundError: If the file does not exist.
-        ValueError: If the file content is not a valid dictionary.
-        Exception: For other I/O related errors.
-    """
-    if not os.path.exists(file_path):
-        logging.error("LLM parameters file not found: %s", file_path)
-        raise FileNotFoundError(f"LLM parameters file not found: {file_path}")
-
-    try:
-        with open(file_path, "r") as f:
-            llm_params = json.load(f)
-    except Exception as e:
-        logging.error("Error reading LLM parameters file %s: %s", file_path, e)
-        raise
-
-    if not isinstance(llm_params, dict):
-        logging.error("Invalid LLM parameters format in file: %s", file_path)
-        raise ValueError("Invalid format for LLM parameters; expected a dictionary.")
-
-    logging.info("Loaded LLM parameters from %s", file_path)
-    return llm_params

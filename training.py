@@ -1,22 +1,19 @@
 import os
 import torch
-import torch.multiprocessing
 import lightning as pl
 from tqdm import tqdm
 from absl import app, flags, logging
 import wandb
 from lightning.pytorch.loggers import WandbLogger
-from lightning.pytorch.callbacks import ModelCheckpoint, EarlyStopping
-from lightning.pytorch.strategies import DDPStrategy
+from lightning.pytorch.callbacks import ModelCheckpoint
+from lightning.pytorch.strategies import DDPStrategy, FSDPStrategy
 
 # Import project modules
-from src.data.evaluators import get_evaluator, DatasetEvaluator
-from src.models import get_glm_lightning_module
+from src.data.evaluators import DatasetEvaluator
+from src.models import GenericModel
 from src.models.glm.base import BaseGLM
 from src.utils import (
     load_dataset,
-    split_dataset,
-    create_dataloaders,
     initialize_model,
 )
 
@@ -27,6 +24,7 @@ flags.DEFINE_string("method", "g-retriever", "Method to use for training.")
 flags.DEFINE_string("root", "datasets", "Root directory for raw and processed data.")
 flags.DEFINE_string("dataset", "clegr-reasoning", "The dataset to use.")
 flags.DEFINE_integer("num_gpus", 1, "Number of GPUs for training.")
+flags.DEFINE_integer("num_nodes", 1, "Number of nodes beind used for training.")
 flags.DEFINE_integer("seed", 0, "The random seed.")
 flags.DEFINE_integer("batch_size", 32, "Batch size for the training DataLoader.")
 flags.DEFINE_float("lr", 1e-3, "Learning rate for the optimizer.")
@@ -61,6 +59,7 @@ flags.DEFINE_string(
 flags.DEFINE_string("save_dir", "models", "Directory to save the model checkpoints.")
 flags.DEFINE_bool("evaluate", False, "Whether to only evaluate the model.")
 flags.DEFINE_integer("max_samples", -1, "Maximum number of samples to test on.")
+flags.DEFINE_bool("use_lora", False, "Whether to use lora to tune the LLM.")
 
 # wandb-related flags
 flags.DEFINE_bool("use_wandb", True, "Enable Weights & Biases logging.")
@@ -72,10 +71,13 @@ flags.DEFINE_enum(
 
 
 def train_with_lightning(
-    model, train_loader, val_loader, epochs: int, wandb_logger: WandbLogger = None
+    model, dataset, epochs: int, wandb_logger: WandbLogger = None
 ):
     """Trains the model using PyTorch Lightning, with optional wandb logging."""
-    strategy = DDPStrategy() if FLAGS.strategy.lower() == "ddp" else None
+    if FLAGS.strategy == "ddp":
+        strategy = DDPStrategy()
+    elif FLAGS.strategy == "fsdp":
+        strategy = FSDPStrategy()
 
     checkpoint_callback = ModelCheckpoint(
         dirpath=f"{FLAGS.save_dir}/{FLAGS.method}/",
@@ -98,50 +100,33 @@ def train_with_lightning(
         max_epochs=epochs,
         log_every_n_steps=100,
         accelerator=FLAGS.accelerator,
-        devices="auto",
+        devices=FLAGS.num_gpus,
+        num_nodes=FLAGS.num_nodes,
         strategy=strategy,
         callbacks=[checkpoint_callback],
         logger=wandb_logger,
+        check_val_every_n_epoch=1,
     )
-    trainer.fit(model=model, train_dataloaders=train_loader, val_dataloaders=val_loader)
+    trainer.fit(model=model, datamodule=dataset)
     logging.info("Training with Lightning completed.")
 
-
-def evaluate(model: BaseGLM, loader, evaluator: DatasetEvaluator, graph_data=None):
-    model.eval()
-    # preds = []
-    # gts = []
-    max_tok_len = evaluator.max_class_toklen(model.llm.tokenizer)
-
-    num_samples = (
-        min(len(loader.dataset), FLAGS.max_samples)
-        if FLAGS.max_samples > 0
-        else len(loader.dataset)
+def test_with_lightning(model, dataset):
+    trainer = pl.Trainer(
+        devices=1,
+        num_nodes=1,
+        limit_test_batches=1.0 if FLAGS.max_samples == -1 else FLAGS.max_samples
     )
-    logging.info("Evaluating on %d samples", num_samples)
-
-    with torch.no_grad():
-        for i, data in tqdm(enumerate(loader), desc="Evaluating", total=num_samples):
-
-            # break if max_samples is reached
-            if i >= num_samples:
-                break
-
-            out_seq = model.inference(
-                data, max_out_tokens=max_tok_len, graph_data=graph_data
-            )[0]
-            evaluator(data, out_seq)
-
-    metrics = evaluator.compute_metrics()
-
-    evaluator.log_raw()
-
+    trainer.fit(model=model, datamodule=dataset)
+    dataset.evaluator.log_raw()
+    metrics = dataset.evaluator.compute_metrics()
     return metrics
 
 
 def main(argv):
     """Main function to run the training process."""
     del argv  # Unused.
+
+    pl.seed_everything(FLAGS.seed, workers=True)
 
     # Set logging level
     numeric_level = getattr(logging, FLAGS.logging_level.upper(), None)
@@ -171,43 +156,17 @@ def main(argv):
         logging.error("Failed to load dataset: %s", e)
         return
 
-    logging.info("Dataset details: %s", dataset)
-    try:
-        first_sample = dataset[0]
-        logging.info(
-            "First sample - id: %s, question: %s, label: %s, context: %s",
-            first_sample.id,
-            first_sample.question,
-            first_sample.label,
-            first_sample.context,
-        )
-    except Exception as e:
-        logging.error("Error accessing data list items: %s", e)
-
-    # Split and create loaders
-    train_dataset, val_dataset, test_dataset = split_dataset(dataset, FLAGS.seed)
-    train_loader, val_loader, test_loader = create_dataloaders(
-        train_dataset, val_dataset, test_dataset, FLAGS.batch_size, FLAGS.num_workers
-    )
-
     # Initialize model
-    model = initialize_model(FLAGS.lr, graph_data=dataset.graph_data)
+    model = initialize_model(FLAGS.lr)
 
     # Train
     if not FLAGS.evaluate and FLAGS.method != "llm-only":
         if FLAGS.use_lightning:
-            train_with_lightning(
-                model, train_loader, val_loader, FLAGS.epochs, wandb_logger
-            )
+            train_with_lightning(model, dataset, FLAGS.epochs, wandb_logger)
     else:
         # Load best checkpoint for evaluation
         try:
-            model = get_glm_lightning_module(FLAGS.method).load_from_checkpoint(
-                f"{FLAGS.save_dir}/{FLAGS.method}/projector_{FLAGS.llm_model_name}_{FLAGS.dataset}_seed_{FLAGS.seed}.ckpt",
-                model=model.model,
-                lr=FLAGS.lr,
-                graph_data=dataset.graph_data,
-            )
+            model = GenericModel.load_from_checkpoint(f"{FLAGS.save_dir}/{FLAGS.method}/projector_{FLAGS.llm_model_name}_{FLAGS.dataset}_seed_{FLAGS.seed}.ckpt")
         except Exception as e:
             if FLAGS.method == "llm-only":
                 logging.info("Loading LLM only model. No checkpoint found.")
@@ -216,8 +175,7 @@ def main(argv):
                 return
 
         # Evaluate
-        evaluator = get_evaluator(FLAGS.dataset)
-        metrics = evaluate(model.model, test_loader, evaluator, graph_data=dataset.graph_data)
+        metrics = evaluate(model, dataset)
 
         # metrics is a dict, log it with absl
         for key, value in metrics.items():
