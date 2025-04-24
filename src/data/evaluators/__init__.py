@@ -18,6 +18,10 @@ def get_evaluator(dataset_name: str) -> DatasetEvaluator:
         "computers": ComputersEvaluator,
         "history": HistoryEvaluator,
         "photo": PhotoEvaluator,
+        "tiny-clegr-facts": CLEGREvaluator,
+        "tiny-clegr-reasoning": CLEGREvaluator,
+        "large-clegr-facts": CLEGREvaluator,
+        "large-clegr-reasoning": CLEGREvaluator,
     }
 
     if dataset_name not in mapper:
