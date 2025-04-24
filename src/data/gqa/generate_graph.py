@@ -72,13 +72,13 @@ class GraphGenerator:
             self.stats["map_radius"] = 5
             self.stats["min_station_dist"] = 1.0 # Adjust if needed
             self.stats["coalesce_iterations"] = 5
-        # elif args.small:
-        logger.info("Using small graph settings.")
-        self.stats["lines"] = 6
-        self.stats["stations_per_line"] = 7
-        self.stats["map_radius"] = 8
-        self.stats["min_station_dist"] = 0.9
-        self.stats["coalesce_iterations"] = 10
+        elif args.small:
+            logger.info("Using small graph settings.")
+            self.stats["lines"] = 6
+            self.stats["stations_per_line"] = 7
+            self.stats["map_radius"] = 8
+            self.stats["min_station_dist"] = 0.9
+            self.stats["coalesce_iterations"] = 10
 
         # Internal state during generation
         self.line_set: List[LineSpec] = []
