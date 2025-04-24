@@ -16,7 +16,7 @@ def main(_):
     #     model_name="microsoft/Phi-3.5-mini-instruct",
     #     num_params=2,
     # )
-    dataset = ComplexWebQuestionsDataset(root="/scratch/akshit.sinha/datasets")
+    dataset = ComplexWebQuestionsDataset(root="~/datasets")
             
     # dataset = CLEGRFactsDataset(root="datasets")
     # print("Dataset loaded successfully.")
