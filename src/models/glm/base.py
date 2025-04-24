@@ -19,43 +19,19 @@ class BaseGLM(torch.nn.Module):
         self,
         llm: LLM,
         gnn: torch.nn.Module,
-        use_lora: bool = False,
         projector_out_channels: int = 64,
         n_gnn_toks: int = 1,
     ) -> None:
         super().__init__()
         self.llm = llm
         self.word_embedding = self.llm.word_embedding
-        self.llm_generator = llm.llm
+        self.llm_generator = self.llm.llm
         self.gnn = gnn
-        self.use_lora = use_lora
         self.n_gnn_toks = n_gnn_toks
         self.projector_out_channels = projector_out_channels
         self.projector = None
         self.EOS_TOKEN_ID = llm.tokenizer("[/s]", add_special_tokens=False).input_ids[0]
         self.LLM_EOS_TOKEN_ID = llm.tokenizer.eos_token_id
-        
-        if use_lora:
-            from peft import (
-                LoraConfig,
-                get_peft_model,
-                prepare_model_for_kbit_training,
-            )
-
-            self.llm_generator = prepare_model_for_kbit_training(self.llm_generator)
-            lora_r: int = 8
-            lora_alpha: int = 16
-            lora_dropout: float = 0.05
-            lora_target_modules = ["q_proj", "v_proj"]
-            config = LoraConfig(
-                r=lora_r,
-                lora_alpha=lora_alpha,
-                target_modules=lora_target_modules,
-                lora_dropout=lora_dropout,
-                bias="none",
-                task_type="CAUSAL_LM",
-            )
-            self.llm_generator = get_peft_model(self.llm_generator, config)
         
     def __repr__(self):
         return (
@@ -66,49 +42,13 @@ class BaseGLM(torch.nn.Module):
         )
 
     def _in_house_generate(self, inputs_embeds, attention_mask, max_length):
-        # Cache the embedding layer outside the loop.
-        embedding_layer = self.llm_generator.get_input_embeddings()
-
-        # First forward pass with full input embeddings.
-        outputs = self.llm_generator(
+        generated_sequence = self.llm_generator.embedded_generate(
             inputs_embeds=inputs_embeds,
-            attention_mask=attention_mask,
-            past_key_values=None,
-            use_cache=True,
+            max_new_tokens=max_length,
+            EOS_TOKEN_ID=self.EOS_TOKEN_ID,
+            LLM_EOS_TOKEN_ID=self.LLM_EOS_TOKEN_ID,
         )
-        past_key_values = outputs.past_key_values
-        next_token_logits = outputs.logits[:, -1, :]
-        next_token_id = next_token_logits.argmax(dim=-1, keepdim=True)
-
-        generated_tokens = [next_token_id]
-
-        # For subsequent iterations, only process the newly generated token.
-        current_token_embedding = embedding_layer(next_token_id)
-
-        # Loop from 1 to max tokens.
-        for _ in range(1, max_length):
-            outputs = self.llm_generator(
-                inputs_embeds=current_token_embedding,
-                attention_mask=attention_mask,
-                past_key_values=past_key_values,
-                use_cache=True,
-            )
-            past_key_values = outputs.past_key_values
-            next_token_logits = outputs.logits[:, -1, :]
-            next_token_id = next_token_logits.argmax(dim=-1, keepdim=True)
-            
-            # check if the next token is the end of sequence token
-            if next_token_id.item() == self.EOS_TOKEN_ID or next_token_id.item() == self.LLM_EOS_TOKEN_ID:
-                break
-            generated_tokens.append(next_token_id)
-
-            # Get embedding for next token.
-            current_token_embedding = embedding_layer(next_token_id)
-
-        # Concatenate generated token ids.
-        generated_sequence = torch.cat(generated_tokens, dim=1)
-        
-        logging.debug(f"Number of generated tokens: {len(generated_tokens)}")
+        logging.debug(f"Number of generated tokens: {generated_sequence.size(1)}")
         
         return generated_sequence
 

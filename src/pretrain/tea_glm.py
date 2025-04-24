@@ -51,9 +51,6 @@ class TEAGLMTrainer(GNNTrainer, pl.LightningModule):
         self.gnn_type = 'sage'
         self.datasets_root = "datasets/teaglm/"
 
-        # Seed everything
-        self._seed_everything(FLAGS.seed)
-
         # Prepare dataset
         if task_level == "node":
             data_list = dataset.graph_data
