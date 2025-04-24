@@ -2,15 +2,17 @@
 from typing import Any, Dict, List, Tuple, no_type_check
 
 import numpy as np
-import pandas as pd
 import json
 import torch
 from torch import Tensor
 from tqdm import tqdm
 from datasets import load_dataset
+from sentence_transformers import SentenceTransformer
+from torch_geometric.data import Data
+from torch.utils.data import Dataset, DataLoader
+from tqdm import tqdm
 
-from torch_geometric.data import Data, InMemoryDataset
-from torch_geometric.nn.nlp import SentenceTransformer
+from torch_geometric.data import Data
 
 from src.data.base import BaseDataset
 
@@ -126,6 +128,17 @@ def retrieval_via_pcst(
     return data, desc
 
 
+class RawExampleDataset(Dataset):
+    def __init__(self, hf_ds):
+        self.items = []
+        for split in ["train", "validation", "test"]:
+            for ex in hf_ds[split]:
+                self.items.append((split, ex))
+    def __len__(self):
+        return len(self.items)
+    def __getitem__(self, idx):
+        return self.items[idx]
+
 class KGQADataset(BaseDataset):
     def __init__(self, dataset_name: str, root: str, use_pcst: bool = True, **kwargs):
         self.use_pcst = use_pcst
@@ -139,106 +152,137 @@ class KGQADataset(BaseDataset):
         return ["data.pt", "split_indices.json"]
 
     def process(self):
+        # 1. Map to HF repo names
         if self.dataset_name == "cwq":
-            dataset_name = "rmanluo/RoG-cwq"
+            repo = "rmanluo/RoG-cwq"
         elif self.dataset_name == "web-qsp":
-            dataset_name = "rmanluo/RoG-webqsp"
+            repo = "rmanluo/RoG-webqsp"
         else:
-            raise ValueError(
-                f"Dataset {self.dataset_name} not supported. "
-                "Please use 'cwq' or 'web-qsp'."
-            )
+            raise ValueError(f"Dataset {self.dataset_name} not supported. Use 'cwq' or 'web-qsp'.")
 
-        hf_ds = load_dataset(dataset_name)
+        # 2. Load HF dataset
+        hf_ds = load_dataset(repo)
+
+        # 3. Initialize model on GPU
         device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-        model = (
-            SentenceTransformer("sentence-transformers/all-roberta-large-v1")
-            .to(device)
-            .eval()
+        model = SentenceTransformer("sentence-transformers/all-roberta-large-v1")
+        model = model.to(device).eval()
+
+        # 4. Gather global vocab of node & edge attributes
+        print("Gathering unique node & edge attributes...")
+        unique_nodes = set()
+        unique_edges = set()
+        for split in ["train", "validation", "test"]:
+            for ex in hf_ds[split]:
+                for h, r, t in ex["graph"]:
+                    h_l, t_l = h.lower(), t.lower()
+                    unique_nodes.add(h_l)
+                    unique_nodes.add(t_l)
+                    unique_edges.add(r)
+
+        # 5. Pre-encode all unique attrs on GPU
+        print(f"Encoding {len(unique_nodes)} unique node strings...")
+        node_keys = list(unique_nodes)
+        node_embs = model.encode(
+            node_keys,
+            batch_size=256,
+            output_device="cuda",
+            show_progress_bar=True,
+        )
+        node_embs = torch.tensor(node_embs, device=device)
+        node_emb_cache = {k: node_embs[i] for i, k in enumerate(node_keys)}
+
+        print(f"Encoding {len(unique_edges)} unique edge strings...")
+        edge_keys = list(unique_edges)
+        edge_embs = model.encode(
+            edge_keys,
+            batch_size=256,
+            output_device="cuda",
+            show_progress_bar=True,
+        )
+        edge_embs = torch.tensor(edge_embs, device=device)
+        edge_emb_cache = {k: edge_embs[i] for i, k in enumerate(edge_keys)}
+
+        # 6. Prepare raw dataset for parallel processing
+        raw_dataset = RawExampleDataset(hf_ds)
+        loader = DataLoader(
+            raw_dataset,
+            batch_size=1,
+            num_workers=8,
+            collate_fn=lambda batch: batch[0],
         )
 
         all_data = []
         split_indices = {"train": [], "val": [], "test": []}
         idx = 0
 
-        for split_name in ["train", "validation", "test"]:
-            ds = hf_ds[split_name]
-            questions = [ex["question"] for ex in ds]
-            q_embs = model.encode(
-                questions, batch_size=256, output_device="cpu", show_progress_bar=False
-            )
+        # 7. Build graphs in parallel threads
+        print("Building graph objects and embeddings...")
+        for split, ex in tqdm(loader, total=len(raw_dataset)):
+            # Graph node indexing
+            raw_nodes = {}
+            src_list, dst_list, edge_attr_list = [], [], []
 
-            for i, ex in enumerate(tqdm(ds, desc=f"Processing {split_name}")):
-                raw_nodes = {}
-                raw_edges = []
-                for h, r, t in ex["graph"]:
-                    h, t = h.lower(), t.lower()
-                    if h not in raw_nodes:
-                        raw_nodes[h] = len(raw_nodes)
-                    if t not in raw_nodes:
-                        raw_nodes[t] = len(raw_nodes)
-                    raw_edges.append(
-                        {"src": raw_nodes[h], "edge_attr": r, "dst": raw_nodes[t]}
-                    )
+            for h, r, t in ex["graph"]:
+                h_l, t_l = h.lower(), t.lower()
+                if h_l not in raw_nodes:
+                    raw_nodes[h_l] = len(raw_nodes)
+                if t_l not in raw_nodes:
+                    raw_nodes[t_l] = len(raw_nodes)
+                src_list.append(raw_nodes[h_l])
+                dst_list.append(raw_nodes[t_l])
+                edge_attr_list.append(edge_emb_cache[r])
 
-                nodes_df = pd.DataFrame(
-                    [{"node_id": v, "node_attr": k} for k, v in raw_nodes.items()],
-                    columns=["node_id", "node_attr"],
-                ).fillna("")
-                edges_df = pd.DataFrame(raw_edges, columns=["src", "edge_attr", "dst"])
+            # Assemble tensors
+            x = torch.stack([node_emb_cache[n] for n in raw_nodes.keys()])
+            edge_index = torch.tensor([src_list, dst_list], dtype=torch.long, device=device)
+            edge_attr = torch.stack(edge_attr_list)
 
-                x = model.encode(
-                    nodes_df.node_attr.tolist(),
-                    batch_size=256,
-                    output_device="cpu",
-                    show_progress_bar=False,
+            data = Data(x=x, edge_index=edge_index, edge_attr=edge_attr)
+
+            # Optional PCST retrieval
+            if self.use_pcst and x.num_nodes > 0 and edge_index.numel() > 0:
+                data, desc = retrieval_via_pcst(
+                    data,
+                    model.encode([ex["question"]], output_device="cuda")[0],
+                    list(raw_nodes.keys()),
+                    {"src": src_list, "dst": dst_list, "attr": [r for _,r,_ in ex["graph"]]},
+                    topk=3,
+                    topk_e=5,
+                    cost_e=0.5,
                 )
-                edge_attr = model.encode(
-                    edges_df.edge_attr.tolist(),
-                    batch_size=256,
-                    output_device="cpu",
-                    show_progress_bar=False,
-                )
-                edge_index = torch.tensor(
-                    [edges_df.src.tolist(), edges_df.dst.tolist()], dtype=torch.long
-                )
+            else:
+                # Fallback description: simple CSV‐style strings
+                node_lines = [f"{i},{n}" for n,i in raw_nodes.items()]
+                edge_lines = [f"{s},{r},{d}" for (s,r,d) in zip(src_list, [r for _,r,_ in ex["graph"]], dst_list)]
+                desc = "node_id,node_attr\n" + "\n".join(node_lines) + "\n\nsrc,edge_attr,dst\n" + "\n".join(edge_lines)
 
-                data = Data(x=x, edge_index=edge_index, edge_attr=edge_attr)
-                if self.use_pcst and x.shape[0] and edge_index.numel() > 0:
-                    data, desc = retrieval_via_pcst(
-                        data,
-                        q_embs[i],
-                        nodes_df,
-                        edges_df,
-                        topk=3,
-                        topk_e=5,
-                        cost_e=0.5,
-                    )
-                else:
-                    desc = (
-                        nodes_df.to_csv(index=False)
-                        + "\n"
-                        + edges_df.to_csv(
-                            index=False, columns=["src", "edge_attr", "dst"]
-                        )
-                    )
+            # Question, label, context
+            data.question = f"Question: {ex['question']}\nAnswer: "
+            data.label = "|".join(ex["answer"]).lower()
+            data.context = desc
 
-                data.question = f"Question: {ex['question']}\nAnswer: "
-                data.label = "|".join(ex["answer"]).lower()
-                data.context = desc
+            all_data.append(data)
 
-                all_data.append(data)
-                key = "val" if split_name == "validation" else split_name
-                split_indices[key].append(idx)
-                idx += 1
+            key = "val" if split == "validation" else split
+            split_indices[key].append(idx)
+            idx += 1
 
-        # save concatenated graph data
-        data, slices = self.collate(all_data)
-        torch.save((data, slices), self.processed_paths[0])
+        # 8. Collate and save
+        print("Collating and saving processed dataset...")
+        data_batch, slices = self.collate(all_data)  # PyG InMemoryDataset helper
+        torch.save((data_batch, slices), self.processed_paths[0])
 
-        # save HF-based split indices
         with open(self.processed_paths[1], "w") as f:
             json.dump(split_indices, f)
+
+        print("Done.")
+
+    def collate(self, data_list):
+        from torch_geometric.data import Batch
+        batch = Batch.from_data_list(data_list)
+        return batch, None
+
 
     def split(self, seed: int = None, split_ratio: tuple = (0.6, 0.2, 0.2)):
         if seed is None:
