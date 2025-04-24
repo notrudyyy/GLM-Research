@@ -23,14 +23,15 @@ class CLEGRFactsDataset(BaseDataset):
         size: str = "small",
     ):
         self.draw_dir = os.path.join(root, "clegr-facts", "drawings")
+        prefix = size+"-" if size != "small" else ""
+        self.size = size
         super().__init__(
-            dataset_name="clegr-facts",
+            dataset_name=prefix + "clegr-facts",
             root=root,
             transform=transform,
             force_reload=force_reload,
         )
         self.type = "graph"
-        self.size = size
         # Load processed data
 
         # map dataset to cpu for start
@@ -159,14 +160,15 @@ class CLEGRReasoningDataset(BaseDataset):
         size: str = "small",
     ):
         self.draw_dir = os.path.join(root, "clegr-reasoning", "drawings")
+        prefix = size+"-" if size != "small" else ""
+        self.size = size
         super().__init__(
-            dataset_name="clegr-reasoning",
+            dataset_name=prefix + "clegr-reasoning",
             root=root,
             transform=transform,
             force_reload=force_reload,
         )
         self.type = "graph"
-        self.size = size
         # Load processed data
 
         # map dataset to cpu for start
