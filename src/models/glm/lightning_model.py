@@ -127,4 +127,6 @@ class GenericModel(pl.LightningModule):
 
     def state_dict(self):
         # Don't save the llm//gnn, it is not being trained
-        return {k: v for k, v in super().state_dict().items() if "projector" in k}
+        if self.model_name not in ["g-retriever", "node-g-retriever", "llm-only"]:
+            return {k: v for k, v in super().state_dict().items() if "projector" in k}
+        return {k: v for k, v in super().state_dict().items() if "projector" in k or "gnn" in k}
