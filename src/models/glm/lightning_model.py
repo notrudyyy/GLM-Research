@@ -61,10 +61,10 @@ class GenericModel(pl.LightningModule):
         if self.model_name not in ["g-retriever", "node-g-retriever", "llm-only"]:
             for param in self.model.gnn.parameters():
                 param.requires_grad = False
-        if hasattr(self.trainer.datamodule.dataset, "graph_data"):
+        self.graph_data = {}
+        if hasattr(self.trainer.datamodule.dataset, "graph_data") and self.trainer.datamodule.dataset.graph_data is not None:
             gd = self.trainer.datamodule.dataset.graph_data
             dict_gd = gd.to_dict()
-            self.graph_data = {}
             for key, val in dict_gd.items():
                 if type(val) is torch.Tensor:
                     self.register_buffer(

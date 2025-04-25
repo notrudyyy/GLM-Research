@@ -159,7 +159,7 @@ class GPT(nn.Module):
             mask = None  # defaults to causal mask
             input_pos_maxp1 = None
         if attn_mask is not None:
-            mask = attn_mask[:, None, None, :]
+            mask = attn_mask[:, None, None, :].float()
         if input_ids is not None:
             x = self.transformer.wte(input_ids)  # token embeddings of shape (B, T, n_embd)
         else:

@@ -134,13 +134,13 @@ class GRetriever(BaseGLM):
             label_input_ids,
         ) = self.llm._get_embeds(data.question, con, xs, data.label)
 
-        outputs = self.llm_generator(
+        _, loss = self.llm_generator(
             inputs_embeds=inputs_embeds,
             attention_mask=attention_mask,
             target_ids=label_input_ids,
         )
 
-        return outputs.loss
+        return loss
 
     @torch.no_grad()
     def inference(

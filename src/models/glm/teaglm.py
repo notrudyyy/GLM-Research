@@ -111,7 +111,7 @@ class TEA_GLM(BaseGLM):
 
         _, loss = self.llm_generator(
             inputs_embeds=inputs_embeds,
-            attention_mask=attention_mask.float(),
+            attention_mask=attention_mask,
             target_ids=label_input_ids,
         )
 
@@ -169,7 +169,7 @@ class TEA_GLM(BaseGLM):
         )
         outputs = self.generate(
             inputs_embeds=inputs_embeds,
-            attention_mask=attention_mask.float(),
+            attention_mask=attention_mask,
             max_length=max_out_tokens,
             return_dict_in_generate=True,
         )
