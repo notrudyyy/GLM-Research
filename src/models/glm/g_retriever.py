@@ -50,7 +50,6 @@ class GRetriever(BaseGLM):
         self,
         llm: LLM,
         projector_out_channels: int,
-        use_lora: bool = False,
         n_gnn_toks: int = 1,
         pretrain_path: str = None,
     ) -> None:
@@ -64,7 +63,7 @@ class GRetriever(BaseGLM):
         # gnn = GAT(**param_dict)
         gnn = GraphSAGE(**param_dict)
 
-        super().__init__(llm, gnn, use_lora, projector_out_channels, n_gnn_toks)
+        super().__init__(llm, gnn, projector_out_channels, n_gnn_toks)
 
         self.mlp_hidden_channels = self.gnn.n_classes
         self.mlp_out_channels = projector_out_channels
