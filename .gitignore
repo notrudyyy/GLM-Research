@@ -1,5 +1,5 @@
 /saved_models/
-/checkpoints
+/checkpoints/
 __pycache__/
 
 /logs_and_plots/
