@@ -1,7 +1,7 @@
-import pytorch_lightning as pl
+import lightning as pl
 
 from absl import logging
-from torch.utils.data import DataLoader
+from torch_geometric.loader import DataLoader
 
 from .cora import CoraDataset
 from .pubmed import PubMedDataset
@@ -38,6 +38,7 @@ class GenericDataModule(pl.LightningDataModule):
         self,
         dataset_name: str,
         root: str,
+        seed: int,
         batch_size: int,
         num_workers: int,
         force_reload: bool = False,
@@ -52,6 +53,7 @@ class GenericDataModule(pl.LightningDataModule):
         self.num_workers = num_workers
         self.force_reload = force_reload
         self.prepare_data_per_node = False
+        self.seed = seed
 
         self.dataset_kwargs = dict(
             root=self.root,
@@ -83,20 +85,17 @@ class GenericDataModule(pl.LightningDataModule):
         if not hasattr(self, "evaluator"):
             self.evaluator = self.evaluator_class()
         if not hasattr(self, "splits"):
-            self.splits = self.dataset.split()
+            self.splits = self.dataset.split(self.seed)
             logging.info(
                 "Dataset split into train: %d, validation: %d, test: %d samples.",
                 len(self.splits['train']),
                 len(self.splits['val']),
                 len(self.splits['test']),
             )
-        self.evaluator.reset()
-        if stage == "fit":
             self.train_set = self.dataset[self.splits['train']]
-        if stage == "test":
             self.val_set   = self.dataset[self.splits['val']]
-        if stage == "predict":
             self.test_set  = self.dataset[self.splits['test']]
+        self.evaluator.reset()
 
     def train_dataloader(self):
         return DataLoader(
@@ -104,7 +103,6 @@ class GenericDataModule(pl.LightningDataModule):
             batch_size=self.batch_size,
             shuffle=True,
             num_workers=self.num_workers,
-            collate_fn=lambda batch: batch,  # PyG Data already batches via Batch.from_data_list
         )
 
     def val_dataloader(self):
@@ -113,7 +111,6 @@ class GenericDataModule(pl.LightningDataModule):
             batch_size=self.batch_size,
             shuffle=False,
             num_workers=self.num_workers,
-            collate_fn=lambda batch: batch,
         )
 
     def test_dataloader(self):
@@ -122,5 +119,4 @@ class GenericDataModule(pl.LightningDataModule):
             batch_size=self.batch_size,
             shuffle=False,
             num_workers=self.num_workers,
-            collate_fn=lambda batch: batch,
         )

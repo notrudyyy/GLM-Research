@@ -1,7 +1,7 @@
 import torch
 import lightning as pl
 
-from absl import logging
+from torch_geometric.data import Data
 
 from .lite import GLMLite
 from .g_retriever import GRetriever
@@ -27,37 +27,66 @@ class GenericModel(pl.LightningModule):
         lr: float = 1e-3,
         llm_kwargs: dict = {},
         glm_kwargs: dict = {},
+        trainer_ckpt_path=None
     ):
         super().__init__()
         if model_name not in mapper:
             raise ValueError(f"Dataset '{model_name}' not found in mapper.")
         
         self.save_hyperparameters()
-        
-        llm = LLM(**llm_kwargs)
-        self.model = mapper[model_name](
-            llm=llm,
-            projector_out_channels=llm.llm.config.n_embd,
-            **glm_kwargs,
-        )
-        
-        # Note that LLM already ensures that non-Lora params are frozen
-        if model_name not in ["g-retriever", "node-g-retriever", "llm-only"]:
-            for param in self.model.gnn.parameters():
-                param.requires_grad = False
+        self.model_name = model_name
+        self.llm_kwargs = llm_kwargs
+        self.glm_kwargs = glm_kwargs
         
         self.lr = lr
         self.strict_loading = False  # Set to False because we only care about the projector
+        self.trainer_ckpt_path = trainer_ckpt_path
+    
+    def _apply(self, fn, recurse=True):
+        super(GenericModel, self)._apply(fn, recurse)
+        if hasattr(self, 'graph_data'):
+            for key, val in list(self.graph_data.items()):
+                if isinstance(val, torch.Tensor):
+                    self.graph_data[key] = getattr(self, f"gd_{key}")
+        return self
     
     def setup(self, stage: str = None):
+        self.llm = LLM(**self.llm_kwargs, trainer_ckpt_path = self.trainer_ckpt_path)
+        self.model = mapper[self.model_name](
+            llm=self.llm,
+            projector_out_channels=self.llm.llm.config.n_embd,
+            **self.glm_kwargs,
+        )
+        # Note that LLM already ensures that non-Lora params are frozen
+        if self.model_name not in ["g-retriever", "node-g-retriever", "llm-only"]:
+            for param in self.model.gnn.parameters():
+                param.requires_grad = False
         if hasattr(self.trainer.datamodule.dataset, "graph_data"):
             gd = self.trainer.datamodule.dataset.graph_data
-            self.register_buffer("graph_data", gd, persistent=False)
+            dict_gd = gd.to_dict()
+            self.graph_data = {}
+            for key, val in dict_gd.items():
+                if type(val) is torch.Tensor:
+                    self.register_buffer(
+                        f"gd_{key}",
+                        tensor=val,
+                        persistent=False,
+                    )
+                    self.graph_data[key] = getattr(self, f"gd_{key}")
+                else:
+                    self.graph_data[key] = val
+        else:
+            for key, val in self.graph_data.items():
+                if type(val) is torch.Tensor:
+                    delattr(self, f"gd_{key}")
+            delattr(self, "graph_data")
         if stage == "test":
             self.evaluator = self.trainer.datamodule.evaluator
             self.max_tok_len = self.evaluator.max_class_toklen(self.model.llm.tokenizer)
 
     def forward(self, batch):
+        if hasattr(self, "graph_data"):
+            return self.model(batch, Data.from_dict(self.graph_data))
         return self.model(batch)
 
     def training_step(self, batch, batch_idx):

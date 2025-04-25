@@ -6,7 +6,7 @@ from absl import app, flags, logging
 
 # Import the model from a dummy path (change the path accordingly)
 from src.pretrain import get_trainer
-from src.data import get_dataset
+from src.data import get_datamodule
 
 # ABSL flags for hyperparameters and configuration
 flags.DEFINE_string("method", "glm-lite", "Method to use for training")
@@ -37,11 +37,14 @@ FLAGS = flags.FLAGS
 
 
 def main(_argv):
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     # Load dataset
     # TODO: add a loading mechanism for different datasets
-    dataset = get_dataset(dataset_name=FLAGS.dataset)(root=FLAGS.root)
-
-    split = dataset.split(seed=FLAGS.seed)
+    dataset = get_datamodule(dataset_name=FLAGS.dataset, root=FLAGS.root, seed=FLAGS.seed, batch_size=1, num_workers=0)
+    dataset.prepare_data()
+    dataset.setup()
+    split = dataset.splits
+    dataset = dataset.dataset
 
     # For node classification, use the indices to create masks, while for graph classification, use the indices to create different datasets
     if dataset.type == "node":
@@ -83,6 +86,7 @@ def main(_argv):
         dataset=dataset,
         task_level=dataset.type,
         FLAGS=FLAGS,
+        device=device,
     )
 
     # Train the model
