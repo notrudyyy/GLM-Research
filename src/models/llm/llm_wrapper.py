@@ -10,7 +10,7 @@ try:
 except ImportError:
     BatchEncoding = Dict
 
-import api as litgptapi
+import src.models.llm.api as litgptapi
 import litgpt.lora as litgptlora
 
 BOS = '<s>[INST]'
@@ -39,6 +39,7 @@ class LLM(torch.nn.Module):
         self,
         model_name: str,
         use_lora: bool,
+        trainer_ckpt_path,
     ) -> None:
         super().__init__()
 
@@ -62,6 +63,7 @@ class LLM(torch.nn.Module):
             distribute=None,
             lora_config=self.lora_config,
         )
+        self.llm.trainer_setup(trainer_ckpt=trainer_ckpt_path)
         litgptlora.mark_only_lora_as_trainable(self.llm)
         self.tokenizer = AutoTokenizer.from_pretrained(
             model_name,
@@ -77,6 +79,11 @@ class LLM(torch.nn.Module):
 
         pad_embed = self.word_embedding(torch.tensor(self.tokenizer.pad_token_id)).unsqueeze(0)
         self.register_buffer('pad_embeds', pad_embed)
+    
+    def _apply(self, fn, recurse=True):
+        super()._apply(fn, recurse)
+        self.word_embedding = self.llm.model.transformer.wte
+        return self
 
     def _encode_inputs(
         self,
@@ -123,7 +130,7 @@ class LLM(torch.nn.Module):
         embedding: Optional[List[Tensor]] = None,
     ) -> Tensor:
         inputs_embeds = self.word_embedding(
-            torch.tensor(input_ids, dtype=torch.long)
+            torch.tensor(input_ids, dtype=torch.long).to(bos_embeds).long()
         )
 
         to_cat = [bos_embeds]

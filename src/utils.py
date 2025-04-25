@@ -16,7 +16,7 @@ llm_name_map = json.load(open("src/llm_name_map.json", "r"))
 
 
 ### DATASET UTILITIES ###
-def load_dataset(root: str) -> pl.LightningDataModule:
+def load_dataset(root: str, seed: int) -> pl.LightningDataModule:
     """Loads and verifies the dataset.
 
     Args:
@@ -32,6 +32,7 @@ def load_dataset(root: str) -> pl.LightningDataModule:
         dataset = get_datamodule(
             dataset_name=FLAGS.dataset,
             root=root,
+            seed=seed,
             batch_size=FLAGS.batch_size,
             num_workers=FLAGS.num_workers,
             force_reload=FLAGS.force_reload,

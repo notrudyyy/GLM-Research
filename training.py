@@ -60,6 +60,7 @@ flags.DEFINE_string("save_dir", "models", "Directory to save the model checkpoin
 flags.DEFINE_bool("evaluate", False, "Whether to only evaluate the model.")
 flags.DEFINE_integer("max_samples", -1, "Maximum number of samples to test on.")
 flags.DEFINE_bool("use_lora", False, "Whether to use lora to tune the LLM.")
+flags.DEFINE_bool("force_reload", False, "Whether to force reload the dataset.")
 
 # wandb-related flags
 flags.DEFINE_bool("use_wandb", True, "Enable Weights & Biases logging.")
@@ -151,7 +152,7 @@ def main(argv):
 
     # Load dataset
     try:
-        dataset = load_dataset(FLAGS.root)
+        dataset = load_dataset(FLAGS.root, FLAGS.seed)
     except Exception as e:
         logging.error("Failed to load dataset: %s", e)
         return

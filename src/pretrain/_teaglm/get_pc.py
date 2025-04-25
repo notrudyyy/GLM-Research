@@ -29,7 +29,7 @@ def get_pc(
     # create path
     os.makedirs(os.path.dirname(cache_path), exist_ok=True)
 
-    llm = AutoModelForCausalLM.from_pretrained(llm_name, device_map="cpu")
+    llm = AutoModelForCausalLM.from_pretrained(llm_name, device_map="auto")
 
     llm_embeds = llm.get_input_embeddings().weight.data
 

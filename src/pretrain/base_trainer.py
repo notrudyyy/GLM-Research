@@ -10,6 +10,7 @@ class GNNTrainer:
         self,
         model: nn.Module,
         dataset,
+        device,
         task_level: Literal["node", "graph"],
         FLAGS,
         param_dict,
@@ -19,6 +20,7 @@ class GNNTrainer:
         self.task_level = task_level
         self.FLAGS = FLAGS
         self.param_dict = param_dict
+        self.device = device
 
         self.save_name = f"{self.FLAGS.save_dir}/{self.FLAGS.method}/pretrain_{self.FLAGS.dataset}_seed_{self.FLAGS.seed}"
         self.params_path = f"{self.save_name}_model_params.json"

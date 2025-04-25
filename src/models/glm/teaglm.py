@@ -44,7 +44,7 @@ class TEA_GLM(BaseGLM):
         )
         gnn.load_state_dict(state_dict)
 
-        super().__init__(llm, gnn, use_lora, projector_out_channels, n_gnn_toks)
+        super().__init__(llm, gnn, projector_out_channels, n_gnn_toks)
 
         self.prepare_projector()
 
@@ -109,15 +109,13 @@ class TEA_GLM(BaseGLM):
             label_input_ids,
         ) = self.llm._get_embeds(data.question, con, xs, data.label)
 
-        with self.llm.autocast_context:
-            outputs = self.llm_generator(
-                inputs_embeds=inputs_embeds,
-                attention_mask=attention_mask,
-                return_dict=True,
-                labels=label_input_ids,
-            )
+        _, loss = self.llm_generator(
+            inputs_embeds=inputs_embeds,
+            attention_mask=attention_mask.float(),
+            target_ids=label_input_ids,
+        )
 
-        return outputs.loss
+        return loss
 
     @torch.no_grad()
     def inference(
@@ -169,11 +167,10 @@ class TEA_GLM(BaseGLM):
         inputs_embeds, attention_mask, _ = self.llm._get_embeds(
             question, con, xs, modifier=modifier
         )
-        with self.llm.autocast_context:
-            outputs = self.generate(
-                inputs_embeds=inputs_embeds,
-                attention_mask=attention_mask,
-                max_length=max_out_tokens,
-                return_dict_in_generate=True,
-            )
+        outputs = self.generate(
+            inputs_embeds=inputs_embeds,
+            attention_mask=attention_mask.float(),
+            max_length=max_out_tokens,
+            return_dict_in_generate=True,
+        )
         return self.llm.tokenizer.batch_decode(outputs, skip_special_tokens=True)

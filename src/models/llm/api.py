@@ -100,12 +100,14 @@ class LLM(torch.nn.Module):
         inputs_embeds: Optional[torch.Tensor] = None,
         target_ids: Optional[torch.Tensor] = None,
         loss_fn: Optional[Callable[[torch.Tensor, torch.Tensor], torch.Tensor]] = None,
+        attention_mask: Optional[torch.Tensor] = None,
     ) -> Union[torch.Tensor, Tuple[torch.Tensor, torch.Tensor]]:
         if (input_ids is None and inputs_embeds is None) or (input_ids is not None and inputs_embeds is not None):
             raise ValueError("Only one of input_ids and inputs_embeds should be passed!")
         logits = self.model(
             input_ids=input_ids,
             inputs_embeds=inputs_embeds,
+            attn_mask=attention_mask,
         )
         if target_ids is not None:
             if loss_fn is None:
@@ -213,6 +215,7 @@ class LLM(torch.nn.Module):
 
         if lora_config is not None:
             config = merge_into(config, lora_config)
+            from .lora import GPT
 
         torch.set_float32_matmul_precision("high")
 
