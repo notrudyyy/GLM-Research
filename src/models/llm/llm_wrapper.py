@@ -11,16 +11,13 @@ except ImportError:
     BatchEncoding = Dict
 
 import src.models.llm.api as litgptapi
-import litgpt.lora as litgptlora
+import src.models.llm.lora as litgptlora
 
-BOS = '<s>[INST]'
-EOS_USER = '[/INST]'
-EOS = '[/s]'
 IGNORE_INDEX = -100
 MAX_TXT_LEN = 16384
 MAX_NEW_TOKENS = 32
-PAD_TOKEN_ID = 0
 PADDING_SIDE = 'left'
+SYSTEM_PROMPT = "You are a helpful assistant."
 
 
 class LLM(torch.nn.Module):
@@ -43,13 +40,12 @@ class LLM(torch.nn.Module):
     ) -> None:
         super().__init__()
 
-
         from transformers import AutoTokenizer
 
         self.model_name = model_name
         self.lora_config = None
         if use_lora:
-            self.lora_config = config=litgptlora.Config(
+            self.lora_config = litgptlora.Config(
                 lora_r=8,
                 lora_alpha=16,
                 lora_dropout=0.05,
@@ -69,21 +65,99 @@ class LLM(torch.nn.Module):
             model_name,
             use_fast=False,
         )
-        self.tokenizer.pad_token_id = PAD_TOKEN_ID
+        
+        if self.tokenizer.pad_token_id is None:
+            self.tokenizer.pad_token_id = self.tokenizer.eos_token_id
+        
         self.tokenizer.padding_side = PADDING_SIDE
         self.word_embedding = self.llm.model.transformer.wte
 
-        bos_token_id = self.tokenizer(BOS, add_special_tokens=False, return_tensors='pt').input_ids[0]
-        bos_embed = self.word_embedding(bos_token_id)
-        self.register_buffer('bos_embeds', bos_embed)
-
+        self._initialize_template_parts()
+        
         pad_embed = self.word_embedding(torch.tensor(self.tokenizer.pad_token_id)).unsqueeze(0)
         self.register_buffer('pad_embeds', pad_embed)
     
     def _apply(self, fn, recurse=True):
         super()._apply(fn, recurse)
         self.word_embedding = self.llm.model.transformer.wte
+        # Re-initialize template parts after model weights are moved
+        self._initialize_template_parts()
         return self
+
+    def _initialize_template_parts(self):
+        prefix_embeds, suffix_embeds, suffix_ids = self._extract_template_parts()
+        
+        # Store these as buffers so they move with the model
+        if hasattr(self, 'prefix_embeds'):
+            self.prefix_embeds.copy_(prefix_embeds)
+            if suffix_embeds is not None:
+                self.suffix_embeds.copy_(suffix_embeds)
+            if suffix_ids is not None:
+                self.suffix_ids = suffix_ids
+        else:
+            self.register_buffer('prefix_embeds', prefix_embeds)
+            if suffix_embeds is not None:
+                self.register_buffer('suffix_embeds', suffix_embeds)
+            if suffix_ids is not None:
+                self.suffix_ids = suffix_ids
+            else:
+                self.suffix_ids = []
+
+    def _extract_template_parts(self) -> tuple:
+        try:
+            if hasattr(self.tokenizer, "apply_chat_template"):
+                MARKER = "CONTENT_MARKER"
+                
+                messages = [
+                    {"role": "system", "content": SYSTEM_PROMPT},
+                    {"role": "user", "content": f"{MARKER}"}
+                ]
+                
+                template_text = self.tokenizer.apply_chat_template(
+                    messages, 
+                    tokenize=False, 
+                    add_generation_prompt=True
+                )
+                
+                parts = template_text.split(MARKER)
+                prefix = parts[0]
+                suffix = parts[1] if len(parts) > 1 else ""
+                
+                prefix_tokens = self.tokenizer(prefix, add_special_tokens=False)
+                prefix_embeds = self.word_embedding(
+                    torch.tensor(prefix_tokens.input_ids).to(self.word_embedding.weight.device).long()
+                )
+                
+                suffix_tokens = self.tokenizer(suffix, add_special_tokens=False)
+                suffix_embeds = None
+                suffix_ids = None
+                if suffix:
+                    suffix_ids = suffix_tokens.input_ids
+                    suffix_embeds = self.word_embedding(
+                        torch.tensor(suffix_ids).to(self.word_embedding.weight.device).long()
+                    )
+                
+                return prefix_embeds, suffix_embeds, suffix_ids
+                
+        except Exception as e:
+            prefix_text = ""
+            suffix_text = ""
+            
+            prefix_tokens = self.tokenizer(prefix_text, add_special_tokens=True)
+            prefix_embeds = self.word_embedding(
+                torch.tensor(prefix_tokens.input_ids).to(self.word_embedding.weight.device).long()
+            )
+            
+            suffix_embeds = None
+            suffix_ids = []
+            if suffix_text:
+                suffix_tokens = self.tokenizer(suffix_text, add_special_tokens=False)
+                suffix_ids = suffix_tokens.input_ids
+                suffix_embeds = self.word_embedding(
+                    torch.tensor(suffix_ids).to(self.word_embedding.weight.device).long()
+                )
+            
+            return prefix_embeds, suffix_embeds, suffix_ids
 
     def _encode_inputs(
         self,
@@ -95,17 +169,17 @@ class LLM(torch.nn.Module):
         if context is not None:
             context = self.tokenizer(context, add_special_tokens=False)
 
-        eos_user_tokens = self.tokenizer(EOS_USER, add_special_tokens=False)
-        return batch_size, questions, context, eos_user_tokens, self.bos_embeds, self.pad_embeds
+        return batch_size, questions, context, self.prefix_embeds, self.suffix_embeds, self.suffix_ids, self.pad_embeds
 
     def _label_input_ids(
         self,
         i: int,
         label: BatchEncoding,
-        eos_tokens: BatchEncoding,
+        suffix_ids: List[int] = None,
     ) -> List[int]:
         label_input_ids = label.input_ids[i][:MAX_NEW_TOKENS]
-        label_input_ids = label_input_ids + eos_tokens.input_ids
+        if suffix_ids:
+            label_input_ids = label_input_ids + suffix_ids
         return label_input_ids
 
     def _input_ids(
@@ -113,30 +187,31 @@ class LLM(torch.nn.Module):
         i: int,
         context: BatchEncoding,
         question: BatchEncoding,
-        eos_user_tokens: BatchEncoding,
     ) -> List[int]:
         input_ids: List[int] = []
         if context is not None:
             input_ids += context.input_ids[i][:MAX_TXT_LEN]
         input_ids += question.input_ids[i]
-        input_ids += eos_user_tokens.input_ids
         return input_ids
 
     def _inputs_embeds(
         self,
         i: int,
         input_ids: List[int],
-        bos_embeds: Tensor,
+        prefix_embeds: Tensor,
+        suffix_embeds: Optional[Tensor] = None,
         embedding: Optional[List[Tensor]] = None,
     ) -> Tensor:
         inputs_embeds = self.word_embedding(
-            torch.tensor(input_ids, dtype=torch.long).to(bos_embeds).long()
+            torch.tensor(input_ids, dtype=torch.long).to(prefix_embeds).long()
         )
 
-        to_cat = [bos_embeds]
+        to_cat = [prefix_embeds]
         if embedding is not None and embedding[i] is not None:
             to_cat.append(embedding[i])
         to_cat.append(inputs_embeds)
+        if suffix_embeds is not None:
+            to_cat.append(suffix_embeds)
         return torch.cat(to_cat, dim=0)
 
     def _append_embeds(
@@ -189,7 +264,7 @@ class LLM(torch.nn.Module):
         answer: Optional[List[str]] = None,
         modifier: Optional[Modifier] = None,
     ) -> tuple:
-        (batch_size, question, context, eos_user_tokens, bos_embeds,
+        (batch_size, question, context, prefix_embeds, suffix_embeds, suffix_ids,
          pad_embeds) = self._encode_inputs(question, context)
         
         # Apply the modifier
@@ -199,21 +274,20 @@ class LLM(torch.nn.Module):
         batch_label_input_ids = None
         if answer is not None:
             label = self.tokenizer(answer, add_special_tokens=False)
-            eos_tokens = self.tokenizer(EOS, add_special_tokens=False)
             batch_label_input_ids = []
 
         batch_inputs_embeds = []
         batch_attention_mask = []
         for i in range(batch_size):
-            input_ids = self._input_ids(i, context, question, eos_user_tokens)
+            input_ids = self._input_ids(i, context, question)
             if answer is not None:
-                label_input_ids = self._label_input_ids(i, label, eos_tokens)
+                label_input_ids = self._label_input_ids(i, label, suffix_ids)
                 input_ids += label_input_ids
             else:
                 label_input_ids = None
 
-            inputs_embeds = self._inputs_embeds(i, input_ids, bos_embeds,
-                                                embedding)
+            inputs_embeds = self._inputs_embeds(i, input_ids, prefix_embeds, 
+                                              suffix_embeds, embedding)
 
             (
                 batch_inputs_embeds,
@@ -232,76 +306,6 @@ class LLM(torch.nn.Module):
             batch_label_input_ids)
 
         return inputs_embeds, attention_mask, label_input_ids
-
-    def forward(
-        self,
-        question: List[str],
-        answer: List[str],
-        context: Optional[List[str]] = None,
-        embedding: Optional[List[Tensor]] = None,
-    ) -> Tensor:
-        r"""The forward pass.
-
-        Args:
-            question (list[str]): The questions/prompts.
-            answer (list[str]): The answers/labels.
-            context (list[str], optional): Additional context to give to the
-                LLM, such as textified knowledge graphs. (default: :obj:`None`)
-            embedding (list[torch.Tensor], optional): RAG embedding
-                tensors, *i.e.* the embedded form of :obj:`context`. Either
-                :obj:`context` or :obj:`embedding` should be used, not
-                both. (default: :obj:`None`)
-        """
-        inputs_embeds, attention_mask, label_input_ids = self._get_embeds(
-            question, context, embedding, answer)
-
-        outputs = self.llm(
-            inputs_embeds=inputs_embeds,
-            attention_mask=attention_mask,
-            return_dict=True,
-            labels=label_input_ids,
-        )
-        return outputs.loss
-
-    @torch.no_grad()
-    def inference(
-        self,
-        question: List[str],
-        context: Optional[List[str]] = None,
-        embedding: Optional[List[Tensor]] = None,
-        max_tokens: Optional[int] = MAX_NEW_TOKENS,
-    ) -> List[str]:
-        r"""The inference pass.
-
-        Args:
-            question (list[str]): The questions/prompts.
-            answer (list[str]): The answers/labels.
-            context (list[str], optional): Additional context to give to the
-                LLM, such as textified knowledge graphs. (default: :obj:`None`)
-            embedding (list[torch.Tensor], optional): RAG embedding
-                tensors, *i.e.* the embedded form of :obj:`context`. Either
-                :obj:`context` or :obj:`embedding` should be used, not
-                both. (default: :obj:`None`)
-            max_tokens (int, optional): How many tokens for the LLM to
-                generate. (default: :obj:`32`)
-        """
-        inputs_embeds, attention_mask, _ = self._get_embeds(
-            question, context, embedding)
-
-        bos_token_id = self.tokenizer(
-            BOS,
-            add_special_tokens=False,
-        ).input_ids[0]
-
-        outputs = self.llm.generate(
-            inputs_embeds=inputs_embeds,
-            bos_token_id=bos_token_id,
-            max_new_tokens=max_tokens,
-            attention_mask=attention_mask,
-            use_cache=True,
-        )
-
-        return self.tokenizer.batch_decode(outputs, skip_special_tokens=True)
 
     def __repr__(self) -> str:
         return f'{self.__class__.__name__}({self.model_name})'
