@@ -71,7 +71,7 @@ flags.DEFINE_enum(
 
 
 def train_with_lightning(
-    model, dataset, epochs: int, wandb_logger: WandbLogger = None
+    dataset, wandb_logger: WandbLogger = None
 ):
     if FLAGS.use_lora:
         from src.models.llm.lora import Block as TransformerLayer
@@ -101,7 +101,7 @@ def train_with_lightning(
         raise FileExistsError(f"Checkpoint exists: {ckpt_path}")
 
     trainer = pl.Trainer(
-        max_epochs=epochs,
+        max_epochs=FLAGS.epochs,
         log_every_n_steps=100,
         accelerator=FLAGS.accelerator,
         devices=FLAGS.num_gpus,
@@ -111,15 +111,27 @@ def train_with_lightning(
         logger=wandb_logger,
         check_val_every_n_epoch=1,
     )
+    with trainer.init_module():
+        model = initialize_model(FLAGS.lr)
     trainer.fit(model=model, datamodule=dataset)
     logging.info("Training with Lightning completed.")
 
-def test_with_lightning(model, dataset):
+def test_with_lightning(dataset):
     trainer = pl.Trainer(
         devices=1,
         num_nodes=1,
         limit_test_batches=1.0 if FLAGS.max_samples == -1 else FLAGS.max_samples,
     )
+    with trainer.init_module():
+        try:
+            model = GenericModel.load_from_checkpoint(f"{FLAGS.save_dir}/{FLAGS.method}/projector_{FLAGS.llm_model_name}_{FLAGS.dataset}_seed_{FLAGS.seed}.ckpt")
+        except Exception as e:
+            if FLAGS.method == "llm-only":
+                model = initialize_model(FLAGS.lr)
+                logging.info("Loading LLM only model. No checkpoint found.")
+            else:
+                logging.error("Error loading model checkpoint: %s", e)
+                return
     trainer.fit(model=model, datamodule=dataset)
     dataset.evaluator.log_raw()
     metrics = dataset.evaluator.compute_metrics()
@@ -160,26 +172,13 @@ def main(argv):
         logging.error("Failed to load dataset: %s", e)
         return
 
-    # Initialize model
-    model = initialize_model(FLAGS.lr)
-
     # Train
     if not FLAGS.evaluate and FLAGS.method != "llm-only":
         if FLAGS.use_lightning:
-            train_with_lightning(model, dataset, FLAGS.epochs, wandb_logger)
+            train_with_lightning(dataset, wandb_logger)
     else:
-        # Load best checkpoint for evaluation
-        try:
-            model = GenericModel.load_from_checkpoint(f"{FLAGS.save_dir}/{FLAGS.method}/projector_{FLAGS.llm_model_name}_{FLAGS.dataset}_seed_{FLAGS.seed}.ckpt")
-        except Exception as e:
-            if FLAGS.method == "llm-only":
-                logging.info("Loading LLM only model. No checkpoint found.")
-            else:
-                logging.error("Error loading model checkpoint: %s", e)
-                return
-
         # Evaluate
-        metrics = test_with_lightning(model, dataset)
+        metrics = test_with_lightning(dataset)
 
         # metrics is a dict, log it with absl
         for key, value in metrics.items():
