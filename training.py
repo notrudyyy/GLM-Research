@@ -115,7 +115,7 @@ def test_with_lightning(model, dataset):
     trainer = pl.Trainer(
         devices=1,
         num_nodes=1,
-        limit_test_batches=1.0 if FLAGS.max_samples == -1 else FLAGS.max_samples
+        limit_test_batches=1.0 if FLAGS.max_samples == -1 else FLAGS.max_samples,
     )
     trainer.fit(model=model, datamodule=dataset)
     dataset.evaluator.log_raw()
@@ -176,7 +176,7 @@ def main(argv):
                 return
 
         # Evaluate
-        metrics = evaluate(model, dataset)
+        metrics = test_with_lightning(model, dataset)
 
         # metrics is a dict, log it with absl
         for key, value in metrics.items():

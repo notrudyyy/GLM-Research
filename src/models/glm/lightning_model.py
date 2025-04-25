@@ -41,6 +41,8 @@ class GenericModel(pl.LightningModule):
         self.lr = lr
         self.strict_loading = False  # Set to False because we only care about the projector
         self.trainer_ckpt_path = trainer_ckpt_path
+        self.model = None
+        self.llm = None
     
     def _apply(self, fn, recurse=True):
         super(GenericModel, self)._apply(fn, recurse)
@@ -50,17 +52,23 @@ class GenericModel(pl.LightningModule):
                     self.graph_data[key] = getattr(self, f"gd_{key}")
         return self
     
-    def setup(self, stage: str = None):
+    def configure_model(self):
+        if self.model is not None:
+            return
         self.llm = LLM(**self.llm_kwargs, trainer_ckpt_path = self.trainer_ckpt_path)
         self.model = mapper[self.model_name](
             llm=self.llm,
             projector_out_channels=self.llm.llm.config.n_embd,
             **self.glm_kwargs,
         )
+    
+    def setup(self, stage: str = None):
         # Note that LLM already ensures that non-Lora params are frozen
         if self.model_name not in ["g-retriever", "node-g-retriever", "llm-only"]:
             for param in self.model.gnn.parameters():
                 param.requires_grad = False
+        
+        # Setup graph data to prevent expensive copiess
         self.graph_data = {}
         if hasattr(self.trainer.datamodule.dataset, "graph_data") and self.trainer.datamodule.dataset.graph_data is not None:
             gd = self.trainer.datamodule.dataset.graph_data
@@ -80,6 +88,8 @@ class GenericModel(pl.LightningModule):
                 if type(val) is torch.Tensor:
                     delattr(self, f"gd_{key}")
             delattr(self, "graph_data")
+        
+        # If evaluating, store evaluator and get max_tok_len
         if stage == "test":
             self.evaluator = self.trainer.datamodule.evaluator
             self.max_tok_len = self.evaluator.max_class_toklen(self.model.llm.tokenizer)

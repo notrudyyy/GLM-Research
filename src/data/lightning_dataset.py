@@ -116,7 +116,7 @@ class GenericDataModule(pl.LightningDataModule):
     def test_dataloader(self):
         return DataLoader(
             self.test_set,
-            batch_size=self.batch_size,
+            batch_size=1,
             shuffle=False,
             num_workers=self.num_workers,
         )
