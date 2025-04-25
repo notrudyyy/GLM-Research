@@ -73,6 +73,7 @@ flags.DEFINE_enum(
 def train_with_lightning(
     dataset, wandb_logger: WandbLogger = None
 ):
+    global TransformerLayer
     if FLAGS.use_lora:
         from src.models.llm.lora import Block as TransformerLayer
     """Trains the model using PyTorch Lightning, with optional wandb logging."""
