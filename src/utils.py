@@ -28,7 +28,6 @@ def load_dataset(root: str, seed: int) -> pl.LightningDataModule:
     Raises:
         AssertionError: If processing fails.
     """
-    dataset_name = dataset if dataset else FLAGS.dataset
     try:
         dataset = get_datamodule(
             dataset_name=FLAGS.dataset,

@@ -1,7 +1,6 @@
 import os
 import torch
 import lightning as pl
-from tqdm import tqdm
 from absl import app, flags, logging
 import wandb
 from lightning.pytorch.loggers import WandbLogger
@@ -9,13 +8,13 @@ from lightning.pytorch.callbacks import ModelCheckpoint
 from lightning.pytorch.strategies import DDPStrategy, FSDPStrategy
 
 # Import project modules
-from src.data.evaluators import DatasetEvaluator
 from src.models import GenericModel
-from src.models.glm.base import BaseGLM
 from src.utils import (
     load_dataset,
     initialize_model,
 )
+
+from src.models.llm.gpt import Block as TransformerLayer
 
 # Define command-line flags
 FLAGS = flags.FLAGS
@@ -74,11 +73,15 @@ flags.DEFINE_enum(
 def train_with_lightning(
     model, dataset, epochs: int, wandb_logger: WandbLogger = None
 ):
+    if FLAGS.use_lora:
+        from src.models.llm.lora import Block as TransformerLayer
     """Trains the model using PyTorch Lightning, with optional wandb logging."""
     if FLAGS.strategy == "ddp":
         strategy = DDPStrategy()
     elif FLAGS.strategy == "fsdp":
-        strategy = FSDPStrategy()
+        strategy = FSDPStrategy(
+            auto_wrap_policy={TransformerLayer}
+        )
 
     checkpoint_callback = ModelCheckpoint(
         dirpath=f"{FLAGS.save_dir}/{FLAGS.method}/",
