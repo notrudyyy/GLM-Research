@@ -112,9 +112,10 @@ def train_with_lightning(
         logger=wandb_logger,
         check_val_every_n_epoch=1,
     )
-    with trainer.init_module():
-        model = initialize_model(FLAGS.lr)
+    # with trainer.init_module(empty_init=True):
+    model = initialize_model(FLAGS.lr)
     trainer.fit(model=model, datamodule=dataset)
+    trainer.print(torch.cuda.memory_summary())
     logging.info("Training with Lightning completed.")
 
 def test_with_lightning(dataset):

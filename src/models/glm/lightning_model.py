@@ -10,6 +10,9 @@ from .teaglm import TEA_GLM
 from .teaglm_modified import TEA_GLM_CLIP
 from .llm_only import LLMOnly
 from src.models.llm.llm_wrapper import LLM
+import src.models.llm.lora as litgptlora
+from transformers import AutoTokenizer
+from src.models.llm.llm_wrapper import PADDING_SIDE
 
 mapper = {
     "glm-lite": GLMLite,
@@ -50,12 +53,33 @@ class GenericModel(pl.LightningModule):
             for key, val in list(self.graph_data.items()):
                 if isinstance(val, torch.Tensor):
                     self.graph_data[key] = getattr(self, f"gd_{key}")
+        
+        self.llm.word_embedding = self.llm.llm.model.transformer.wte
+        # Re-initialize template parts after model weights are moved
+        self.llm._initialize_template_parts()
         return self
     
     def configure_model(self):
         if self.model is not None:
             return
-        self.llm = LLM(**self.llm_kwargs, trainer_ckpt_path = self.trainer_ckpt_path)
+        self.llm = LLM(**self.llm_kwargs)
+        self.llm.llm.trainer_setup(trainer_ckpt=self.trainer_ckpt_path)
+        litgptlora.mark_only_lora_as_trainable(self.llm.llm)
+        self.llm.tokenizer = AutoTokenizer.from_pretrained(
+            self.llm.model_name,
+            use_fast=False,
+        )
+
+        if self.llm.tokenizer.pad_token_id is None:
+            self.llm.tokenizer.pad_token_id = self.llm.tokenizer.eos_token_id
+
+        self.llm.tokenizer.padding_side = PADDING_SIDE
+        self.llm.word_embedding = self.llm.llm.model.transformer.wte
+
+        self.llm._initialize_template_parts()
+
+        pad_embed = self.llm.word_embedding(torch.tensor(self.llm.tokenizer.pad_token_id)).unsqueeze(0)
+        self.llm.register_buffer('pad_embeds', pad_embed)
         self.model = mapper[self.model_name](
             llm=self.llm,
             projector_out_channels=self.llm.llm.config.n_embd,
@@ -63,11 +87,6 @@ class GenericModel(pl.LightningModule):
         )
     
     def setup(self, stage: str = None):
-        # Note that LLM already ensures that non-Lora params are frozen
-        if self.model_name not in ["g-retriever", "node-g-retriever", "llm-only"]:
-            for param in self.model.gnn.parameters():
-                param.requires_grad = False
-        
         # Setup graph data to prevent expensive copiess
         self.graph_data = {}
         if hasattr(self.trainer.datamodule.dataset, "graph_data") and self.trainer.datamodule.dataset.graph_data is not None:
@@ -119,9 +138,15 @@ class GenericModel(pl.LightningModule):
         self.evaluator(batch, out_seq)
 
     def configure_optimizers(self):
+        # Note that LLM already ensures that non-Lora params are frozen
+        gnn_requires_grad = True
+        if self.model_name not in ["g-retriever", "node-g-retriever", "llm-only"]:
+            gnn_requires_grad = False
+        for param in self.model.gnn.parameters():
+            param.requires_grad = gnn_requires_grad
         # Only parameters with requires_grad=True will be optimized.
         optimizer = torch.optim.AdamW(
-            filter(lambda p: p.requires_grad, self.model.parameters()), lr=self.lr
+            filter(lambda p: p.requires_grad, self.trainer.model.parameters()), lr=self.lr
         )
         return optimizer
 

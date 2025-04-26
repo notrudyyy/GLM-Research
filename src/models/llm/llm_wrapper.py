@@ -21,26 +21,12 @@ SYSTEM_PROMPT = "You are a helpful assistant."
 
 
 class LLM(torch.nn.Module):
-    r"""A wrapper around a Large Language Model (LLM) from HuggingFace.
-
-    model_name (str): The HuggingFace model name, *e.g.*, :obj:`"llama2"` or
-        :obj:`"gemma"`.
-    num_params (int): An integer representing how many parameters the
-        HuggingFace model has, in billions. This is used to automatically
-        allocate the correct number of GPUs needed, given the available GPU
-        memory of your GPUs.
-    dtype (torch.dtype, optional): The data type to use for the LLM.
-        (default :obj: `torch.bloat16`)
-    """
     def __init__(
         self,
         model_name: str,
         use_lora: bool,
-        trainer_ckpt_path,
     ) -> None:
         super().__init__()
-
-        from transformers import AutoTokenizer
 
         self.model_name = model_name
         self.lora_config = None
@@ -59,30 +45,6 @@ class LLM(torch.nn.Module):
             distribute=None,
             lora_config=self.lora_config,
         )
-        self.llm.trainer_setup(trainer_ckpt=trainer_ckpt_path)
-        litgptlora.mark_only_lora_as_trainable(self.llm)
-        self.tokenizer = AutoTokenizer.from_pretrained(
-            model_name,
-            use_fast=False,
-        )
-        
-        if self.tokenizer.pad_token_id is None:
-            self.tokenizer.pad_token_id = self.tokenizer.eos_token_id
-        
-        self.tokenizer.padding_side = PADDING_SIDE
-        self.word_embedding = self.llm.model.transformer.wte
-
-        self._initialize_template_parts()
-        
-        pad_embed = self.word_embedding(torch.tensor(self.tokenizer.pad_token_id)).unsqueeze(0)
-        self.register_buffer('pad_embeds', pad_embed)
-    
-    def _apply(self, fn, recurse=True):
-        super()._apply(fn, recurse)
-        self.word_embedding = self.llm.model.transformer.wte
-        # Re-initialize template parts after model weights are moved
-        self._initialize_template_parts()
-        return self
 
     def _initialize_template_parts(self):
         prefix_embeds, suffix_embeds, suffix_ids = self._extract_template_parts()
