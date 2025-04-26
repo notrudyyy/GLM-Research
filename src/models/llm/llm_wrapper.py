@@ -29,91 +29,27 @@ class LLM(torch.nn.Module):
         super().__init__()
 
         self.model_name = model_name
-        self.llm = litgptapi.LLM.load(
-            model=model_name,
-            init="pretrained",
-            distribute=None,
-            use_lora=use_lora,
+
+        from transformers import AutoModelForCausalLM, AutoTokenizer
+
+        kwargs = dict(revision='main')
+        kwargs['low_cpu_mem_usage'] = True
+        kwargs['device_map'] = f"cuda:{torch.cuda.current_device()}"
+        kwargs['torch_dtype'] = dtype
+
+        print(f"Setting up '{model_name}' with configuration: {kwargs}")
+        self.tokenizer = AutoTokenizer.from_pretrained(
+            model_name,
+            use_fast=False,
         )
-    
-    def reset_parameters(self):
-        if not any(p.is_meta for p in self.llm.parameters()):
-            self.llm.reset_parameters()
+        self.tokenizer.pad_token_id = PAD_TOKEN_ID
+        self.tokenizer.padding_side = PADDING_SIDE
+        self.llm = AutoModelForCausalLM.from_pretrained(model_name, **kwargs)
+        self.word_embedding = self.llm.model.get_input_embeddings()
 
-    def _initialize_template_parts(self):
-        prefix_embeds, suffix_embeds, suffix_ids = self._extract_template_parts()
-        
-        # Store these as buffers so they move with the model
-        if hasattr(self, 'prefix_embeds'):
-            self.prefix_embeds.copy_(prefix_embeds)
-            if suffix_embeds is not None:
-                self.suffix_embeds.copy_(suffix_embeds)
-            if suffix_ids is not None:
-                self.suffix_ids = suffix_ids
-        else:
-            self.register_buffer('prefix_embeds', prefix_embeds)
-            if suffix_embeds is not None:
-                self.register_buffer('suffix_embeds', suffix_embeds)
-            if suffix_ids is not None:
-                self.suffix_ids = suffix_ids
-            else:
-                self.suffix_ids = []
-
-    def _extract_template_parts(self) -> tuple:
-        try:
-            if hasattr(self.tokenizer, "apply_chat_template"):
-                MARKER = "CONTENT_MARKER"
-                
-                messages = [
-                    {"role": "system", "content": SYSTEM_PROMPT},
-                    {"role": "user", "content": f"{MARKER}"}
-                ]
-                
-                template_text = self.tokenizer.apply_chat_template(
-                    messages, 
-                    tokenize=False, 
-                    add_generation_prompt=True
-                )
-                
-                parts = template_text.split(MARKER)
-                prefix = parts[0]
-                suffix = parts[1] if len(parts) > 1 else ""
-                
-                prefix_tokens = self.tokenizer(prefix, add_special_tokens=False)
-                prefix_embeds = self.word_embedding(
-                    torch.tensor(prefix_tokens.input_ids).to(self.word_embedding.weight.device).long()
-                )
-                
-                suffix_tokens = self.tokenizer(suffix, add_special_tokens=False)
-                suffix_embeds = None
-                suffix_ids = None
-                if suffix:
-                    suffix_ids = suffix_tokens.input_ids
-                    suffix_embeds = self.word_embedding(
-                        torch.tensor(suffix_ids).to(self.word_embedding.weight.device).long()
-                    )
-                
-                return prefix_embeds, suffix_embeds, suffix_ids
-                
-        except Exception as e:
-            prefix_text = ""
-            suffix_text = ""
-            
-            prefix_tokens = self.tokenizer(prefix_text, add_special_tokens=True)
-            prefix_embeds = self.word_embedding(
-                torch.tensor(prefix_tokens.input_ids).to(self.word_embedding.weight.device).long()
-            )
-            
-            suffix_embeds = None
-            suffix_ids = []
-            if suffix_text:
-                suffix_tokens = self.tokenizer(suffix_text, add_special_tokens=False)
-                suffix_ids = suffix_tokens.input_ids
-                suffix_embeds = self.word_embedding(
-                    torch.tensor(suffix_ids).to(self.word_embedding.weight.device).long()
-                )
-            
-            return prefix_embeds, suffix_embeds, suffix_ids
+        self.device = self.llm.device
+        self.dtype = dtype
+        self.autocast_context = torch.amp.autocast(device_type="cuda", dtype=dtype)
 
     def _encode_inputs(
         self,
