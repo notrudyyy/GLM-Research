@@ -6,11 +6,53 @@ import torch
 import lightning as pl
 
 from torch_geometric.data import Batch
+from torch_geometric.utils import to_dense_batch
+
 
 from src.models import GraphSAGE
 from src.modifiers import Modifier
 from src.models.glm.base import BaseGLM
 from src.models.llm.llm_wrapper import LLM
+
+import torch
+import torch.nn as nn
+
+
+class CrossAttentionMH(nn.Module):
+    def __init__(self, hidden_dim, num_heads=4, dropout=0.1, dtype=None):
+        super().__init__()
+        # batch_first=True so we can pass [B, seq, H] directly
+        self.mha = nn.MultiheadAttention(
+            embed_dim=hidden_dim,
+            num_heads=num_heads,
+            dropout=dropout,
+            batch_first=True,
+            dtype=dtype,
+        )
+        self.dropout = nn.Dropout(dropout)
+        self.norm = nn.LayerNorm(hidden_dim, dtype=dtype)
+
+    def forward(self, x_proj, x_batch, question_embeds, question_mask):
+        # 1) densify
+        x_dense, node_mask = to_dense_batch(x_proj, x_batch)
+        # 2) prepare masks
+        key_padding_mask = question_mask == 0  # mask for question keys/values
+        # 3) multi-head cross-attn
+        attn_out, _ = self.mha(
+            query=x_dense,
+            key=question_embeds,
+            value=question_embeds,
+            key_padding_mask=key_padding_mask,
+        )  # [B, N_pad, H]
+        
+        logging.debug(f"Attn out dtype: {attn_out.dtype}")
+        logging.debug(f"X_dense dtype: {x_dense.dtype}")
+        
+        out = self.norm(x_dense + self.dropout(attn_out))
+        # 4) mask padded-node outputs
+        out = out.masked_fill(~node_mask.unsqueeze(-1), 0.0)
+        # 5) undensify
+        return [out[i, node_mask[i]] for i in range(out.size(0))]
 
 
 class NodeGRetriever(BaseGLM):
@@ -68,28 +110,6 @@ class NodeGRetriever(BaseGLM):
             except KeyError:
                 raise KeyError(f"Dataset {dataset_name} not found in g_ret_params.json")
 
-        if use_lora:
-            from peft import (
-                LoraConfig,
-                get_peft_model,
-                prepare_model_for_kbit_training,
-            )
-
-            self.llm_generator = prepare_model_for_kbit_training(self.llm_generator)
-            lora_r: int = 8
-            lora_alpha: int = 16
-            lora_dropout: float = 0.05
-            lora_target_modules = ["q_proj", "v_proj"]
-            config = LoraConfig(
-                r=lora_r,
-                lora_alpha=lora_alpha,
-                target_modules=lora_target_modules,
-                lora_dropout=lora_dropout,
-                bias="none",
-                task_type="CAUSAL_LM",
-            )
-            self.llm_generator = get_peft_model(self.llm_generator, config)
-
         gnn = GraphSAGE(**param_dict).to(llm.device)
 
         super().__init__(llm, gnn, use_lora, projector_out_channels, n_gnn_toks)
@@ -102,13 +122,24 @@ class NodeGRetriever(BaseGLM):
 
     def prepare_projector(self):
         projector_in_channels = self.gnn.convs[-1].out_channels
+
+        # mha
+
         self.projector = torch.nn.Sequential(
             torch.nn.Linear(
                 projector_in_channels, self.projector_out_channels  # * self.n_gnn_toks
             ),
-            # torch.nn.ReLU(),
+            torch.nn.ReLU(),
             # torch.nn.Unflatten(-1, (self.n_gnn_toks, self.projector_out_channels)),
         ).to(self.llm.device)
+
+        self.cross_attn = CrossAttentionMH(
+            hidden_dim=self.projector_out_channels,
+            num_heads=4,
+            dropout=0.1,
+            dtype=torch.bfloat16,
+        ).to(self.llm.device)
+        # set dtype to llm dtype
 
     def encode_graph(self, data):
         return self.gnn(
@@ -118,29 +149,52 @@ class NodeGRetriever(BaseGLM):
     def forward(
         self,
         data: Batch,
+        graph_data=None,
     ):
         self.llm.eval()
-
-        data = data.to(self.llm.device)
 
         context = data.context if hasattr(data, "context") else None
 
         logging.debug(data)
 
-        x = self.encode_graph(data)
-        logging.debug(f"Graph encoding shape: {x.shape}")
+        (
+            question_embeds,
+            attention_mask,
+            label_input_ids,
+        ) = self.llm._get_embeds(
+            data.question
+        )  # only question embeds
 
-        logging.debug(f"Graph encoding shape after filtering: {x.shape}")
+        logging.debug(f"Inputs embeds shape: {question_embeds.shape}")
+
+        # get attention mask
+        logging.debug(f"Attention mask shape: {attention_mask.shape}")
+
+        if graph_data is not None:
+            x = self.encode_graph(graph_data)
+        else:
+            x = self.encode_graph(data)
+        logging.debug(f"Graph encoding shape: {x.shape}")
         # add a batch dimension
         # xs = [x]
 
-        x = self.projector(x)
+        x_proj = self.projector(x)
         logging.debug(f"Graph projection shape: {x.shape}")
+        
+        # set proj dtype to llm dtype
+        x_proj = x_proj.to(self.llm.dtype)
+        
+        # print dtypes
+        logging.debug(f"X shape: {x.shape}, X dtype: {x.dtype}")
+        logging.debug(f"X_proj shape: {x_proj.shape}, X_proj dtype: {x_proj.dtype}")
+        logging.debug(f"Question embeds shape: {question_embeds.shape} , Question embeds dtype: {question_embeds.dtype}")
+        logging.debug(f"Attention mask shape: {attention_mask.shape}, Attention mask dtype: {attention_mask.dtype}")
+        # dtypes of models
+        
+        
+        xs = self.cross_attn(x_proj, data.batch, question_embeds, attention_mask)
 
-        # convert to a list of size batch_size
-        xs = [x[data.ptr[i] : data.ptr[i + 1]] for i in range(data.ptr.size(0) - 1)]
-
-        logging.debug(f"XS shape: {xs[0].shape}, XS length: {len(xs)}")
+        logging.debug(f"XS shape: {xs[0].shape}, {xs[1].shape}, XS length: {len(xs)}")
 
         con = []
         for i in range(len(data.question)):
@@ -180,21 +234,32 @@ class NodeGRetriever(BaseGLM):
 
     @torch.no_grad()
     def inference(
-        self, data, max_out_tokens: int = 32, modifier: Optional[Modifier] = None
+        self,
+        data,
+        max_out_tokens: int = 32,
+        graph_data=None,
+        modifier: Optional[Modifier] = None,
     ):
         self.llm.eval()
 
         # Extract optional fields if they exist.
         node_id = data.node_id if hasattr(data, "node_id") else None
         context = data.context if hasattr(data, "context") else None
-        question = data.question
+
+        (
+            question_embeds,
+            attention_mask,
+            label_input_ids,
+        ) = self.llm._get_embeds(
+            data.question
+        )  # only question embeds
 
         # Encode the graph using the provided GNN.
         x = self.encode_graph(data)
         if node_id is not None:
             x = x[node_id]
         x = self.projector(x)
-        xs = [x]
+        xs = self.cross_attn(x, data.batch, question_embeds, attention_mask)
         # xs = [hi.squeeze(0) for hi in x.split(1, dim=0)]
 
         # Convert context dict to a string, if provided.
@@ -219,7 +284,7 @@ class NodeGRetriever(BaseGLM):
 
         # Get the inputs for the language model.
         inputs_embeds, attention_mask, _ = self.llm._get_embeds(
-            question, con, xs, modifier=modifier
+            data.question, con, xs, modifier=modifier
         )
         with self.llm.autocast_context:
             outputs = self.generate(
@@ -232,15 +297,16 @@ class NodeGRetriever(BaseGLM):
 
 
 class NodeGRetrieverLightningModule(pl.LightningModule):
-    def __init__(self, model, lr=1e-3):
+    def __init__(self, model, lr=1e-3, graph_data=None):
         super().__init__()
         self.model = model
         self.lr = lr
         # Set to False because we only care about the projector
         self.strict_loading = False
+        self.graph_data = graph_data
 
     def forward(self, batch):
-        return self.model(batch)
+        return self.model(batch, self.graph_data)
 
     def training_step(self, batch, batch_idx):
         loss = self(batch)
@@ -264,5 +330,5 @@ class NodeGRetrieverLightningModule(pl.LightningModule):
         return {
             k: v
             for k, v in super().state_dict().items()
-            if "projector" in k or "gnn" in k
+            if "projector" in k or "gnn" in k or "cross_attn" in k
         }

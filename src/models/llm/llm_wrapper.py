@@ -62,6 +62,7 @@ class LLM(torch.nn.Module):
         self.word_embedding = self.llm.model.get_input_embeddings()
 
         self.device = self.llm.device
+        self.dtype = dtype
         self.autocast_context = torch.amp.autocast(device_type="cuda", dtype=dtype)
 
     def _encode_inputs(
