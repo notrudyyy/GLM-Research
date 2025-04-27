@@ -42,7 +42,7 @@ class LLM(torch.nn.Module):
         self.llm = litgptapi.LLM.load(
             model=model_name,
             init="pretrained",
-            distribute=None,
+            distribute="test",
             lora_config=self.lora_config,
         )
 

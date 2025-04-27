@@ -261,7 +261,29 @@ class LLM(torch.nn.Module):
                 load_checkpoint(fabric, model, checkpoint_path)
 
             model = fabric.setup_module(model)
+        elif distribute == "test":
+            if torch.cuda.is_available():
+                accelerator = "cuda"
+            elif torch.backends.mps.is_available():
+                accelerator = "mps"
+            else:
+                accelerator = "cpu"
 
+            fabric = L.Fabric(
+                accelerator=accelerator,
+                devices=1,
+                precision=get_default_supported_precision(training=False),
+            )
+
+            with fabric.init_module(empty_init=True):
+                model = GPT(config)
+            model.eval()
+            preprocessor = Preprocessor(tokenizer, device=fabric.device)
+            model = fabric.setup(model)
+            if checkpoint_dir is not None:
+                checkpoint_path = checkpoint_dir / "lit_model.pth"
+                check_file_size_on_cpu_and_warn(checkpoint_path, fabric.device)
+                load_checkpoint(fabric, model, checkpoint_path)
         else:
             preprocessor = Preprocessor(tokenizer, device="cuda" if torch.cuda.is_available() else "cpu")
             model = None
