@@ -16,6 +16,7 @@ from torch_geometric.data import Data
 
 from src.data.base import BaseDataset
 
+device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
 @no_type_check
 def retrieval_via_pcst(
@@ -29,6 +30,9 @@ def retrieval_via_pcst(
 ) -> Tuple[Data, str]:
     c = 0.01
 
+    dev = "cpu"
+    data.to(dev)
+
     from pcst_fast import pcst_fast
 
     root = -1
@@ -36,7 +40,9 @@ def retrieval_via_pcst(
     pruning = "gw"
     verbosity_level = 0
     if topk > 0:
-        n_prizes = torch.nn.CosineSimilarity(dim=-1)(q_emb, data.x)
+        q_emb = q_emb.to("cpu")
+        x=data.x.to("cpu")
+        n_prizes = torch.nn.CosineSimilarity(dim=-1)(q_emb, x)
         topk = min(topk, data.num_nodes)
         _, topk_n_indices = torch.topk(n_prizes, topk, largest=True)
 
@@ -46,7 +52,9 @@ def retrieval_via_pcst(
         n_prizes = torch.zeros(data.num_nodes)
 
     if topk_e > 0:
-        e_prizes = torch.nn.CosineSimilarity(dim=-1)(q_emb, data.edge_attr)
+        q_emb = q_emb.to("cpu")
+        edge_attr=data.edge_attr.to("cpu")
+        e_prizes = torch.nn.CosineSimilarity(dim=-1)(q_emb, edge_attr)
         topk_e = min(topk_e, e_prizes.unique().size(0))
 
         topk_e_values, _ = torch.topk(e_prizes.unique(), topk_e, largest=True)
@@ -69,7 +77,7 @@ def retrieval_via_pcst(
     virtual_costs = []
     mapping_n = {}
     mapping_e = {}
-    for i, (src, dst) in enumerate(data.edge_index.t().numpy()):
+    for i, (src, dst) in enumerate(data.edge_index.t().cpu().numpy()):
         prize_e = e_prizes[i]
         if prize_e <= cost_e:
             mapping_e[len(edges)] = i
@@ -107,12 +115,17 @@ def retrieval_via_pcst(
         np.concatenate([selected_nodes, edge_index[0].numpy(), edge_index[1].numpy()])
     )
 
-    n = textual_nodes.iloc[selected_nodes]
-    e = textual_edges.iloc[selected_edges]
+    n = [textual_nodes[i] for i in selected_nodes]
+    e = {
+        "src": [textual_edges["src"][i] for i in selected_edges],
+        "dst": [textual_edges["dst"][i] for i in selected_edges],
+        "attr": [textual_edges["attr"][i] for i in selected_edges],
+    }
     desc = (
-        n.to_csv(index=False)
-        + "\n"
-        + e.to_csv(index=False, columns=["src", "edge_attr", "dst"])
+        "Nodes:\n" + "\n".join(n) + "\n\n" +
+        "Edges:\n" + "\n".join(
+            f"{src},{attr},{dst}" for src, attr, dst in zip(e["src"], e["attr"], e["dst"])
+        )
     )
 
     mapping = {n: i for i, n in enumerate(selected_nodes.tolist())}
@@ -127,12 +140,13 @@ def retrieval_via_pcst(
 
     return data, desc
 
+COUNT = 1
 
 class RawExampleDataset(Dataset):
     def __init__(self, hf_ds):
         self.items = []
         for split in ["train", "validation", "test"]:
-            for ex in hf_ds[split]:
+            for ex in tqdm(hf_ds[split]):
                 self.items.append((split, ex))
     def __len__(self):
         return len(self.items)
@@ -149,7 +163,7 @@ class KGQADataset(BaseDataset):
     @property
     def processed_file_names(self):
         # override to include saved split indices
-        return ["data.pt", "split_indices.json"]
+        return ["data_list.pt", "split_indices.json"]
 
     def process(self):
         # 1. Map to HF repo names
@@ -164,7 +178,7 @@ class KGQADataset(BaseDataset):
         hf_ds = load_dataset(repo)
 
         # 3. Initialize model on GPU
-        device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        
         model = SentenceTransformer("sentence-transformers/all-roberta-large-v1")
         model = model.to(device).eval()
 
@@ -173,19 +187,20 @@ class KGQADataset(BaseDataset):
         unique_nodes = set()
         unique_edges = set()
         for split in ["train", "validation", "test"]:
-            for ex in hf_ds[split]:
+
+            for ex in tqdm(hf_ds[split]):
                 for h, r, t in ex["graph"]:
                     h_l, t_l = h.lower(), t.lower()
                     unique_nodes.add(h_l)
                     unique_nodes.add(t_l)
                     unique_edges.add(r)
-
+                    
         # 5. Pre-encode all unique attrs on GPU
         print(f"Encoding {len(unique_nodes)} unique node strings...")
         node_keys = list(unique_nodes)
         node_embs = model.encode(
             node_keys,
-            batch_size=256,
+            batch_size=4096,
             output_device="cuda",
             show_progress_bar=True,
         )
@@ -196,7 +211,7 @@ class KGQADataset(BaseDataset):
         edge_keys = list(unique_edges)
         edge_embs = model.encode(
             edge_keys,
-            batch_size=256,
+            batch_size=4096,
             output_device="cuda",
             show_progress_bar=True,
         )
@@ -208,7 +223,7 @@ class KGQADataset(BaseDataset):
         loader = DataLoader(
             raw_dataset,
             batch_size=1,
-            num_workers=8,
+            num_workers=20,
             collate_fn=lambda batch: batch[0],
         )
 
@@ -219,70 +234,71 @@ class KGQADataset(BaseDataset):
         # 7. Build graphs in parallel threads
         print("Building graph objects and embeddings...")
         for split, ex in tqdm(loader, total=len(raw_dataset)):
-            # Graph node indexing
-            raw_nodes = {}
-            src_list, dst_list, edge_attr_list = [], [], []
+            try:
+                # Graph node indexing
+                raw_nodes = {}
+                src_list, dst_list, edge_attr_list = [], [], []
 
-            for h, r, t in ex["graph"]:
-                h_l, t_l = h.lower(), t.lower()
-                if h_l not in raw_nodes:
-                    raw_nodes[h_l] = len(raw_nodes)
-                if t_l not in raw_nodes:
-                    raw_nodes[t_l] = len(raw_nodes)
-                src_list.append(raw_nodes[h_l])
-                dst_list.append(raw_nodes[t_l])
-                edge_attr_list.append(edge_emb_cache[r])
+                for h, r, t in ex["graph"]:
+                    h_l, t_l = h.lower(), t.lower()
+                    if h_l not in raw_nodes:
+                        raw_nodes[h_l] = len(raw_nodes)
+                    if t_l not in raw_nodes:
+                        raw_nodes[t_l] = len(raw_nodes)
+                    src_list.append(raw_nodes[h_l])
+                    dst_list.append(raw_nodes[t_l])
+                    edge_attr_list.append(edge_emb_cache[r])
 
-            # Assemble tensors
-            x = torch.stack([node_emb_cache[n] for n in raw_nodes.keys()])
-            edge_index = torch.tensor([src_list, dst_list], dtype=torch.long, device=device)
-            edge_attr = torch.stack(edge_attr_list)
+                # Assemble tensors
+                x = torch.stack([node_emb_cache[n] for n in raw_nodes.keys()])
+                x = x.to(device)
+                edge_index = torch.tensor([src_list, dst_list], dtype=torch.long, device=device)
+                edge_attr = torch.stack(edge_attr_list)
 
-            data = Data(x=x, edge_index=edge_index, edge_attr=edge_attr)
+                data = Data(x=x, edge_index=edge_index, edge_attr=edge_attr).to(device)
 
-            # Optional PCST retrieval
-            if self.use_pcst and x.num_nodes > 0 and edge_index.numel() > 0:
-                data, desc = retrieval_via_pcst(
-                    data,
-                    model.encode([ex["question"]], output_device="cuda")[0],
-                    list(raw_nodes.keys()),
-                    {"src": src_list, "dst": dst_list, "attr": [r for _,r,_ in ex["graph"]]},
-                    topk=3,
-                    topk_e=5,
-                    cost_e=0.5,
-                )
-            else:
-                # Fallback description: simple CSV‐style strings
-                node_lines = [f"{i},{n}" for n,i in raw_nodes.items()]
-                edge_lines = [f"{s},{r},{d}" for (s,r,d) in zip(src_list, [r for _,r,_ in ex["graph"]], dst_list)]
-                desc = "node_id,node_attr\n" + "\n".join(node_lines) + "\n\nsrc,edge_attr,dst\n" + "\n".join(edge_lines)
+                question = torch.tensor(model.encode([ex["question"]], output_device="cuda")[0])
 
-            # Question, label, context
-            data.question = f"Question: {ex['question']}\nAnswer: "
-            data.label = "|".join(ex["answer"]).lower()
-            data.context = desc
+                # Optional PCST retrieval
+                if self.use_pcst and x.size(0) > 0 and edge_index.numel() > 0:
+                    data, desc = retrieval_via_pcst(
+                        data,
+                        question,
+                        list(raw_nodes.keys()),
+                        {"src": src_list, "dst": dst_list, "attr": [r for _,r,_ in ex["graph"]]},
+                        topk=3,
+                        topk_e=5,
+                        cost_e=0.5,
+                    )
+                else:
+                    # Fallback description: simple CSV‐style strings
+                    node_lines = [f"{i},{n}" for n,i in raw_nodes.items()]
+                    edge_lines = [f"{s},{r},{d}" for (s,r,d) in zip(src_list, [r for _,r,_ in ex["graph"]], dst_list)]
+                    desc = "node_id,node_attr\n" + "\n".join(node_lines) + "\n\nsrc,edge_attr,dst\n" + "\n".join(edge_lines)
 
-            all_data.append(data)
+                # Question, label, context
+                data.question = f"Question: {ex['question']}\nAnswer: "
+                data.label = "|".join(ex["answer"]).lower()
+                data.context = desc
 
-            key = "val" if split == "validation" else split
-            split_indices[key].append(idx)
-            idx += 1
+                all_data.append(data)
 
-        # 8. Collate and save
-        print("Collating and saving processed dataset...")
-        data_batch, slices = self.collate(all_data)  # PyG InMemoryDataset helper
-        torch.save((data_batch, slices), self.processed_paths[0])
+                key = "val" if split == "validation" else split
+                split_indices[key].append(idx)
+                idx += 1
+            except Exception as e:
+                print(e)
+                continue
+
+        self.save(
+            all_data,
+            self.processed_paths[0]
+        )
 
         with open(self.processed_paths[1], "w") as f:
             json.dump(split_indices, f)
 
         print("Done.")
-
-    def collate(self, data_list):
-        from torch_geometric.data import Batch
-        batch = Batch.from_data_list(data_list)
-        return batch, None
-
 
     def split(self, seed: int = None, split_ratio: tuple = (0.6, 0.2, 0.2)):
         if seed is None:
