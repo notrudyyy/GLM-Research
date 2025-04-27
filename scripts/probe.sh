@@ -58,7 +58,7 @@ export LD_LIBRARY_PATH=\$HOME/local_libs:\$LD_LIBRARY_PATH
 
 # Activate virtual environment and change to main pipeline directory
 source ~/glm/bin/activate
-cd ~/main_pipeline
+cd ~/main_pipeline_interactive
 
 # Loop over all seeds
 SEEDS=(0 42 1918 2004 2024)
