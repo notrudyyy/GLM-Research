@@ -114,18 +114,26 @@ def retrieval_via_pcst(
     selected_nodes = np.unique(
         np.concatenate([selected_nodes, edge_index[0].numpy(), edge_index[1].numpy()])
     )
+    
+    # Build Node lines: keep the original ID and its textual name
+    node_lines = [f"{node_id},{textual_nodes[node_id]}"
+                  for node_id in selected_nodes]
 
-    n = [textual_nodes[i] for i in selected_nodes]
-    e = {
-        "src": [textual_edges["src"][i] for i in selected_edges],
-        "dst": [textual_edges["dst"][i] for i in selected_edges],
-        "attr": [textual_edges["attr"][i] for i in selected_edges],
-    }
+    # Build Edge lines: use the stored raw src/dst IDs and the edge attribute
+    edge_lines = [
+        f"{textual_edges['src'][ei]},{textual_edges['attr'][ei]},{textual_edges['dst'][ei]}"
+        for ei in selected_edges
+    ]
+
+    # Compose a proper CSV-style description
     desc = (
-        "Nodes:\n" + "\n".join(n) + "\n\n" +
-        "Edges:\n" + "\n".join(
-            f"{src},{attr},{dst}" for src, attr, dst in zip(e["src"], e["attr"], e["dst"])
-        )
+        "Nodes:\n"
+        "node_id,node_attr\n"
+        + "\n".join(node_lines)
+        + "\n\n"
+        "Edges:\n"
+        "src,edge_attr,dst\n"
+        + "\n".join(edge_lines)
     )
 
     mapping = {n: i for i, n in enumerate(selected_nodes.tolist())}
