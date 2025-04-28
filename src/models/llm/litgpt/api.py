@@ -517,7 +517,7 @@ class LLM(torch.nn.Module):
         if len(inputs_embeds.shape) != 3:
             raise ValueError(f"Expected 3 dimensions for inputs_embeds but received {len(inputs_embeds.shape)}.")
         # Cache the embedding layer outside the loop.
-        prompt_length = inputs_embeds.size(0)
+        prompt_length = inputs_embeds.size(1)
         max_returned_tokens = prompt_length + max_new_tokens
 
         if not self.kv_cache_initialized:
