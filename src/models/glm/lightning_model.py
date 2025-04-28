@@ -68,7 +68,7 @@ class GenericModel(pl.LightningModule):
             self.llm.model_name,
             "lit_model.pth"
         )
-        state_dict = torch.load(path, mmap=True, weights_only=False)
+        state_dict = torch.load(path, map_location=self.device, mmap=True, weights_only=False)
         self.llm.llm.load_state_dict(state_dict, strict=False, assign=any(p.is_meta for p in self.llm.llm.parameters()))
         self.llm.tokenizer = AutoTokenizer.from_pretrained(
             self.llm.model_name,
