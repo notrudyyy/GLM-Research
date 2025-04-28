@@ -52,14 +52,14 @@ import torch.nn as nn
 from torch.nn import functional as F
 from typing_extensions import Self
 
-import litgpt
-from litgpt.config import Config as BaseConfig
-from .gpt import GPT as BaseModel
-from .gpt import Block as BaseBlock
-from .gpt import CausalSelfAttention as BaseCausalSelfAttention
-from .gpt import KVCache
-from litgpt.scripts.convert_hf_checkpoint import qkv_reassemble
-from litgpt.utils import map_old_state_dict_weights
+import src.models.llm.litgpt as lotgpt
+from src.models.llm.litgpt.config import Config as BaseConfig
+from .model import GPT as BaseModel
+from .model import Block as BaseBlock
+from .model import CausalSelfAttention as BaseCausalSelfAttention
+from .model import KVCache
+from src.models.llm.litgpt.scripts.convert_hf_checkpoint import qkv_reassemble
+from src.models.llm.litgpt.utils import map_old_state_dict_weights
 
 
 class LoRALayer(nn.Module):
@@ -477,7 +477,7 @@ class Config(BaseConfig):
 
     @property
     def mlp_class(self) -> Type:
-        return getattr(litgpt.lora, self.mlp_class_name)
+        return getattr(lotgpt.lora, self.mlp_class_name)
 
 
 class GPT(BaseModel):
@@ -522,6 +522,72 @@ class GPT(BaseModel):
         mapping = {"lm_head.weight": "lm_head.linear.weight", "lm_head.bias": "lm_head.linear.bias"}
         state_dict = map_old_state_dict_weights(state_dict, mapping, prefix)
         super()._load_from_state_dict(state_dict, prefix, *args, **kwargs)
+    
+    @torch.inference_mode()
+    def embedded_generate(
+        self,
+        inputs_embeds: torch.Tensor,
+        max_new_tokens: torch.Tensor,
+        EOS_TOKEN_ID: int,
+        LLM_EOS_TOKEN_ID: int,
+    ) -> torch.Tensor:
+        if self.model is None:
+            raise AttributeError(
+                "The model is not initialized yet; use the .distribute() "
+                "or .trainer_setup() method to initialize the model."
+            )
+        if len(inputs_embeds.shape) != 2:
+            raise ValueError(f"Expected 2 dimensions for inputs_embeds but received {len(inputs_embeds.shape)}.")
+        # Cache the embedding layer outside the loop.
+        prompt_length = inputs_embeds.size(0)
+        max_returned_tokens = prompt_length + max_new_tokens
+
+        if not self.kv_cache_initialized:
+            if self.fabric is not None:
+                device = self.fabric.device
+            else:
+                device = self.preprocessor.device
+            self.model.set_kv_cache(batch_size=1, max_seq_length=max_returned_tokens, device=device)
+            self.kv_cache_initialized = True
+
+        # Dynamically grow the kv cache size if necessary
+        if not self.fixed_kv_cache_size and self.prev_generated_seq_length < max_returned_tokens:
+            tmp_device = self.model.mask_cache.device
+            self.model.clear_kv_cache()
+            self.model.set_kv_cache(batch_size=1, max_seq_length=max_returned_tokens, device=tmp_device)
+
+        else:
+            for block in self.model.transformer.h:
+                block.attn.kv_cache.reset_parameters()
+
+        self.prev_generated_seq_length = max_returned_tokens
+        self.model.eval()
+
+        device = inputs_embeds.device
+        tokens = []
+        input_pos = torch.arange(0, prompt_length, device=device, dtype=torch.int64)
+        if self.model.__class__.__name__ != 'ThunderModule':
+            input_pos_maxp1 = torch.tensor(prompt_length, device=device)
+        else:
+            input_pos_maxp1 = None
+        
+        for current_idx in range(max_returned_tokens - prompt_length):
+            logits = self.model(
+                inputs_embeds=inputs_embeds,
+                input_pos=input_pos,
+                input_pos_maxp1=input_pos_maxp1,
+                append_ids=torch.cat(tokens, dim=1),
+            )
+            next_token_logits = logits[:, -1, :]
+            next_token_id = next_token_logits.argmax(dim=-1, keepdim=True)
+            if next_token_id.item() == EOS_TOKEN_ID or next_token_id.item() == LLM_EOS_TOKEN_ID:
+                break
+            tokens.append(next_token_id)
+
+        # Concatenate generated token ids.
+        generated_sequence = torch.cat(tokens, dim=1)
+        
+        return generated_sequence
 
 
 class Block(BaseBlock):
@@ -597,7 +663,7 @@ def create_lora_linear(
     )
 
 
-class GptNeoxMLP(litgpt.model.GptNeoxMLP):
+class GptNeoxMLP(lotgpt.model.GptNeoxMLP):
     def __init__(self, config: Config) -> None:
         nn.Module.__init__(self)
         self.fc = create_lora_linear(
@@ -620,7 +686,7 @@ class GptNeoxMLP(litgpt.model.GptNeoxMLP):
         super()._load_from_state_dict(state_dict, prefix, *args, **kwargs)
 
 
-class LLaMAMLP(litgpt.model.LLaMAMLP):
+class LLaMAMLP(lotgpt.model.LLaMAMLP):
     def __init__(self, config: Config) -> None:
         nn.Module.__init__(self)
         self.fc_1 = create_lora_linear(
@@ -656,7 +722,7 @@ class GemmaMLP(LLaMAMLP):
         return self.proj(x)
 
 
-class LLaMAMoE(litgpt.model.LLaMAMoE):
+class LLaMAMoE(lotgpt.model.LLaMAMoE):
     def __init__(self, config: Config) -> None:
         nn.Module.__init__(self)
         self.gate = create_lora_linear(

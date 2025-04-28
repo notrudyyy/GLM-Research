@@ -1,3 +1,4 @@
+import os
 import torch
 import lightning as pl
 
@@ -10,7 +11,7 @@ from .teaglm import TEA_GLM
 from .teaglm_modified import TEA_GLM_CLIP
 from .llm_only import LLMOnly
 from src.models.llm.llm_wrapper import LLM
-import src.models.llm.lora as litgptlora
+import src.models.llm.litgpt.lora as litgptlora
 from transformers import AutoTokenizer
 from src.models.llm.llm_wrapper import PADDING_SIDE
 
@@ -44,27 +45,33 @@ class GenericModel(pl.LightningModule):
         self.lr = lr
         self.strict_loading = False  # Set to False because we only care about the projector
         self.trainer_ckpt_path = trainer_ckpt_path
-        self.model = None
-        self.llm = None
-    
-    def _apply(self, fn, recurse=True):
-        super(GenericModel, self)._apply(fn, recurse)
-        if hasattr(self, 'graph_data'):
-            for key, val in list(self.graph_data.items()):
-                if isinstance(val, torch.Tensor):
-                    self.graph_data[key] = getattr(self, f"gd_{key}")
-        
-        self.llm.word_embedding = self.llm.llm.model.transformer.wte
-        # Re-initialize template parts after model weights are moved
-        self.llm._initialize_template_parts()
-        return self
-    
-    def configure_model(self):
-        if self.model is not None:
-            return
         self.llm = LLM(**self.llm_kwargs)
-        self.llm.llm.trainer_setup(trainer_ckpt=self.trainer_ckpt_path)
         litgptlora.mark_only_lora_as_trainable(self.llm.llm)
+        self.model = mapper[self.model_name](
+            llm=self.llm,
+            projector_out_channels=self.llm.llm.config.n_embd,
+            **self.glm_kwargs,
+        )
+        self.hasconfigured = False
+    
+    def reset_parameters(self):
+        if not any(p.is_meta for p in self.model.parameters()):
+            self.model.reset_parameters()
+
+    def configure_model(self):
+        if self.hasconfigured:
+            return
+        self.hasconfigured = True
+        # At some point add the ModelParallelStrategy here from the lightning example in github.
+    
+    def on_train_start(self):
+        path = os.path.join(
+            "checkpoints/",
+            self.llm.model_name,
+            "lit_model.pth"
+        )
+        state_dict = torch.load(path, map_location="cpu", mmap=True, weights_only=False)
+        self.llm.llm.load_state_dict(state_dict, strict=False, assign=any(p.is_meta for p in self.llm.llm.parameters()))
         self.llm.tokenizer = AutoTokenizer.from_pretrained(
             self.llm.model_name,
             use_fast=False,
@@ -80,13 +87,14 @@ class GenericModel(pl.LightningModule):
 
         pad_embed = self.llm.word_embedding(torch.tensor(self.llm.tokenizer.pad_token_id)).unsqueeze(0)
         self.llm.register_buffer('pad_embeds', pad_embed)
-        self.model = mapper[self.model_name](
-            llm=self.llm,
-            projector_out_channels=self.llm.llm.config.n_embd,
-            **self.glm_kwargs,
-        )
-    
-    def setup(self, stage: str = None):
+        if hasattr(self.model, "gnn") and hasattr(self.model, "pretrain_path"):
+            state_dict = torch.load(
+                f"{self.model.pretrain_path}_{self.model.llm_name}_model.pth", weights_only=False
+            )
+            self.model.gnn.load_state_dict(state_dict)
+        self.model.EOS_TOKEN_ID = self.llm.tokenizer("[/s]", add_special_tokens=False).input_ids[0]
+        self.model.LLM_EOS_TOKEN_ID = self.llm.tokenizer.eos_token_id
+        self.model.word_embedding = self.llm.word_embedding
         # Setup graph data to prevent expensive copiess
         self.graph_data = {}
         if hasattr(self.trainer.datamodule.dataset, "graph_data") and self.trainer.datamodule.dataset.graph_data is not None:
@@ -102,16 +110,16 @@ class GenericModel(pl.LightningModule):
                     self.graph_data[key] = getattr(self, f"gd_{key}")
                 else:
                     self.graph_data[key] = val
-        else:
+        elif hasattr(self.trainer.datamodule.dataset, "graph_data"):
             for key, val in self.graph_data.items():
                 if type(val) is torch.Tensor:
                     delattr(self, f"gd_{key}")
             delattr(self, "graph_data")
-        
-        # If evaluating, store evaluator and get max_tok_len
-        if stage == "test":
-            self.evaluator = self.trainer.datamodule.evaluator
-            self.max_tok_len = self.evaluator.max_class_toklen(self.model.llm.tokenizer)
+
+    def on_test_start(self):
+        self.evaluator = self.trainer.datamodule.evaluator
+        self.max_tok_len = self.evaluator.max_class_toklen(self.model.llm.tokenizer)
+        self.evaluator.reset()
 
     def forward(self, batch):
         if hasattr(self, "graph_data"):
@@ -128,9 +136,6 @@ class GenericModel(pl.LightningModule):
         self.log("val_loss", loss, sync_dist=True)
         return loss
     
-    def on_test_start(self):
-        self.evaluator.reset()
-
     def test_step(self, batch, batch_idx):
         out_seq = self.model.inference(
             batch, max_out_tokens=self.max_tok_len, graph_data=self.graph_data

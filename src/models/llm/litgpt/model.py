@@ -15,8 +15,8 @@ import torch.nn as nn
 import torch.nn.functional as F
 from typing_extensions import Self
 
-from litgpt.config import Config
-from litgpt.scripts.convert_hf_checkpoint import qkv_reassemble
+from src.models.llm.litgpt.config import Config
+from src.models.llm.litgpt.scripts.convert_hf_checkpoint import qkv_reassemble
 
 
 class GPT(nn.Module):

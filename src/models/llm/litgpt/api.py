@@ -14,16 +14,17 @@ from lightning.fabric.plugins import BitsandbytesPrecision
 from tqdm import tqdm
 from dataclasses import asdict
 
-from litgpt.chat.base import generate as stream_generate_fn
-from litgpt.config import Config, name_to_config
-from litgpt.generate.base import generate as generate_fn
-from litgpt.generate.sequentially import sequential
-from litgpt.generate.tp import tensor_parallel
-from .gpt import GPT
+from src.models.llm.litgpt.chat.base import generate as stream_generate_fn
+from src.models.llm.litgpt.config import Config, name_to_config
+from src.models.llm.litgpt.generate.base import generate as generate_fn
+from src.models.llm.litgpt.generate.sequentially import sequential
+from src.models.llm.litgpt.generate.tp import tensor_parallel
+from .model import GPT as OrigGPT
+from .lora import GPT as LoraGPT
 from .lora import Config as LoraConfig
-from litgpt.prompts import PromptStyle, has_prompt_style, load_prompt_style, save_prompt_style
-from litgpt.tokenizer import Tokenizer
-from litgpt.utils import (
+from src.models.llm.litgpt.prompts import PromptStyle, has_prompt_style, load_prompt_style, save_prompt_style
+from src.models.llm.litgpt.tokenizer import Tokenizer
+from src.models.llm.litgpt.utils import (
     auto_download_checkpoint,
     check_file_size_on_cpu_and_warn,
     check_nvlink_connectivity,
@@ -49,7 +50,7 @@ def merge_into(
 class LLM(torch.nn.Module):
     def __init__(
         self,
-        model: GPT,
+        model: OrigGPT,
         preprocessor=None,
         prompt_style: PromptStyle = None,
         devices: Union[int, List[int]] = None,
@@ -59,6 +60,7 @@ class LLM(torch.nn.Module):
         generate_strategy: Optional[Literal["sequential", "tensor_parallel"]] = None,
         kv_cache_initialized: bool = False,
         fixed_kv_cache_size: Union[int, Literal["max_model_supported"], None] = None,
+        modelclass: Union[OrigGPT, LoraGPT] = OrigGPT,
     ) -> None:
         super().__init__()
         self.model = model
@@ -72,12 +74,13 @@ class LLM(torch.nn.Module):
         self.kv_cache_initialized = kv_cache_initialized
         self.fixed_kv_cache_size = fixed_kv_cache_size
         self.prev_generated_seq_length = 0
+        self.modelclass = modelclass
 
     """
     LLM model class for inference, pretraining, and finetuning.
 
     Example:
-        from litgpt.api import LLM
+        from src.models.llm.litgpt.api import LLM
 
         llm = LLM.load("microsoft/phi-2")
         text = llm.generate("What do Llamas eat?", top_k=1)
@@ -91,8 +94,12 @@ class LLM(torch.nn.Module):
     def state_dict(self, destination=None, prefix="", keep_vars=False):
         return self.model.state_dict(destination=destination, prefix=prefix, keep_vars=keep_vars)
 
-    def load_state_dict(self, state_dict, strict=True):
-        return self.model.load_state_dict(state_dict, strict=strict)
+    def load_state_dict(self, state_dict, strict=True, **kwargs):
+        return self.model.load_state_dict(state_dict, strict=strict, **kwargs)
+    
+    def reset_parameters(self):
+        if not any(p.is_meta for p in self.model.parameters()):
+            self.model.reset_parameters()
 
     def forward(
         self,
@@ -119,7 +126,7 @@ class LLM(torch.nn.Module):
 
     def trainer_setup(self, trainer_ckpt: Optional[Path] = None) -> None:
         """Initializes the model checkpoint for PyTorch Lightning Trainer contexts"""
-        self.model = GPT(self.config)
+        self.model = self.modelclass(self.config)
 
         if trainer_ckpt is not None:
             # strip the object name key from the state_dict
@@ -172,7 +179,7 @@ class LLM(torch.nn.Module):
         tokenizer_dir: Optional[Path] = None,
         access_token: Optional[str] = None,
         distribute: Optional[Literal["auto"]] = "auto",
-        lora_config: Optional[LoraConfig] =  None,
+        use_lora: Optional[bool] =  False,
     ) -> "LLM":
         """
         Loads the LLM from a local directory or model hub.
@@ -212,10 +219,19 @@ class LLM(torch.nn.Module):
 
         else:
             raise ValueError(f"Invalid init option: {init}. Must be one of {allowed_init}")
-
-        if lora_config is not None:
-            config = merge_into(config, lora_config)
-            from .lora import GPT
+        
+        if use_lora:
+            config = merge_into(
+                config,
+                LoraConfig(
+                    lora_r=8,
+                    lora_alpha=16,
+                    lora_dropout=0.05,
+                    lora_query=True,
+                    lora_value=True,
+                    bias=False,
+                ),
+            )
 
         torch.set_float32_matmul_precision("high")
 
@@ -235,6 +251,8 @@ class LLM(torch.nn.Module):
             )
         else:
             prompt_style = PromptStyle.from_config(config)
+        
+        modelclass = LoraGPT if use_lora else OrigGPT
 
         if distribute == "auto":
             if torch.cuda.is_available():
@@ -251,7 +269,7 @@ class LLM(torch.nn.Module):
             )
 
             with fabric.init_module(empty_init=False):
-                model = GPT(config)
+                model = modelclass(config)
             model.eval()
             preprocessor = Preprocessor(tokenizer, device=fabric.device)
 
@@ -261,29 +279,6 @@ class LLM(torch.nn.Module):
                 load_checkpoint(fabric, model, checkpoint_path)
 
             model = fabric.setup_module(model)
-        elif distribute == "test":
-            if torch.cuda.is_available():
-                accelerator = "cuda"
-            elif torch.backends.mps.is_available():
-                accelerator = "mps"
-            else:
-                accelerator = "cpu"
-
-            fabric = L.Fabric(
-                accelerator=accelerator,
-                devices=1,
-                precision=get_default_supported_precision(training=False),
-            )
-
-            with fabric.init_module(empty_init=True):
-                model = GPT(config)
-            model.eval()
-            preprocessor = Preprocessor(tokenizer, device=fabric.device)
-            model = fabric.setup(model)
-            if checkpoint_dir is not None:
-                checkpoint_path = checkpoint_dir / "lit_model.pth"
-                check_file_size_on_cpu_and_warn(checkpoint_path, fabric.device)
-                load_checkpoint(fabric, model, checkpoint_path)
         else:
             preprocessor = Preprocessor(tokenizer, device="cuda" if torch.cuda.is_available() else "cpu")
             model = None
@@ -299,6 +294,7 @@ class LLM(torch.nn.Module):
             generate_strategy=None,
             kv_cache_initialized=False,
             fixed_kv_cache_size=False,
+            modelclass=modelclass,
         )
 
     def distribute(
@@ -418,7 +414,7 @@ class LLM(torch.nn.Module):
         self.kv_cache_initialized = False
         if generate_strategy is None:
             with fabric.init_module(empty_init=(total_devices > 1)):
-                model = GPT(self.config)
+                model = self.modelclass(self.config)
             model.eval()
 
             if self.checkpoint_dir is not None:
@@ -437,7 +433,7 @@ class LLM(torch.nn.Module):
 
         elif generate_strategy in ("sequential", "tensor_parallel"):
             with fabric.init_tensor(), torch.device("meta"):
-                model = GPT(self.config)
+                model = self.modelclass(self.config)
             model.eval()
 
             if generate_strategy == "sequential":

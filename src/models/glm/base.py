@@ -24,14 +24,11 @@ class BaseGLM(torch.nn.Module):
     ) -> None:
         super().__init__()
         self.llm = llm
-        self.word_embedding = self.llm.word_embedding
         self.llm_generator = self.llm.llm
         self.gnn = gnn
         self.n_gnn_toks = n_gnn_toks
         self.projector_out_channels = projector_out_channels
         self.projector = None
-        self.EOS_TOKEN_ID = llm.tokenizer("[/s]", add_special_tokens=False).input_ids[0]
-        self.LLM_EOS_TOKEN_ID = llm.tokenizer.eos_token_id
         
     def __repr__(self):
         return (
@@ -131,3 +128,12 @@ class BaseGLM(torch.nn.Module):
             The decoded output from the language model.
         """
         raise NotImplementedError
+    
+    def reset_parameters(self):
+        if self.gnn is not None:
+            if not any(p.is_meta for p in self.gnn.parameters()):
+                self.gnn.reset_parameters()
+        if not any(p.is_meta for p in self.projector.parameters()):
+            self.projector.reset_parameters()
+        if not any(p.is_meta for p in self.llm.parameters()):
+            self.llm.reset_parameters()

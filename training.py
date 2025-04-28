@@ -14,7 +14,7 @@ from src.utils import (
     initialize_model,
 )
 
-from src.models.llm.gpt import Block as TransformerLayer
+from src.models.llm.litgpt.model import Block as TransformerLayer
 
 # Define command-line flags
 FLAGS = flags.FLAGS
@@ -73,13 +73,15 @@ flags.DEFINE_enum(
 def train_with_lightning(
     dataset, wandb_logger: WandbLogger = None
 ):
-    global TransformerLayer
-    if FLAGS.use_lora:
-        from src.models.llm.lora import Block as TransformerLayer
+    if FLAGS.use_lora == True:
+        global TransformerLayer
+        from src.models.llm.litgpt.lora import Block
+        TransformerLayer = Block
     """Trains the model using PyTorch Lightning, with optional wandb logging."""
     if FLAGS.strategy == "ddp":
         strategy = DDPStrategy()
-    elif FLAGS.strategy == "fsdp":
+    else:
+        raise NotImplementedError("Not yet implemented, sorry!")
         strategy = FSDPStrategy(
             auto_wrap_policy={TransformerLayer}
         )
@@ -112,8 +114,8 @@ def train_with_lightning(
         logger=wandb_logger,
         check_val_every_n_epoch=1,
     )
-    # with trainer.init_module(empty_init=True):
-    model = initialize_model(FLAGS.lr)
+    with trainer.init_module(empty_init=True):
+        model = initialize_model(FLAGS.lr)
     trainer.fit(model=model, datamodule=dataset)
     trainer.print(torch.cuda.memory_summary())
     logging.info("Training with Lightning completed.")

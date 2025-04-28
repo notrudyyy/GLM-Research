@@ -10,8 +10,8 @@ try:
 except ImportError:
     BatchEncoding = Dict
 
-import src.models.llm.api as litgptapi
-import src.models.llm.lora as litgptlora
+import src.models.llm.litgpt.api as litgptapi
+import src.models.llm.litgpt.lora as litgptlora
 
 IGNORE_INDEX = -100
 MAX_TXT_LEN = 16384
@@ -29,22 +29,16 @@ class LLM(torch.nn.Module):
         super().__init__()
 
         self.model_name = model_name
-        self.lora_config = None
-        if use_lora:
-            self.lora_config = litgptlora.Config(
-                lora_r=8,
-                lora_alpha=16,
-                lora_dropout=0.05,
-                lora_query=True,
-                lora_value=True,
-                bias=False,
-            )
         self.llm = litgptapi.LLM.load(
             model=model_name,
             init="pretrained",
-            distribute="test",
-            lora_config=self.lora_config,
+            distribute=None,
+            use_lora=use_lora,
         )
+    
+    def reset_parameters(self):
+        if not any(p.is_meta for p in self.llm.parameters()):
+            self.llm.reset_parameters()
 
     def _initialize_template_parts(self):
         prefix_embeds, suffix_embeds, suffix_ids = self._extract_template_parts()

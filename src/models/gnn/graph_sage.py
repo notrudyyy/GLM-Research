@@ -145,6 +145,12 @@ class GraphSAGE(torch.nn.Module):
             x = self.pool(x, batch)
         
         return x
+    
+    def reset_parameters(self):
+        if not any(p.is_meta for p in self.parameters()):
+            for module in self.modules():
+                if hasattr(module, "reset_parameters"):
+                    module.reset_parameters()
 
     @torch.no_grad()
     def inference(self, x_all, subgraph_loader):

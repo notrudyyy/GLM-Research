@@ -28,21 +28,16 @@ class TEA_GLM(BaseGLM):
         self,
         llm: LLM,
         projector_out_channels: int,
-        use_lora: bool = False,
         n_gnn_toks: int = 1,
         pretrain_path: str = None,
     ) -> None:
-        llm_name = os.path.basename(llm.model_name)
-        with open(f"{pretrain_path}_{llm_name}_model_params.json", "r") as f:
+        self.llm_name = os.path.basename(llm.model_name)
+        with open(f"{pretrain_path}_{self.llm_name}_model_params.json", "r") as f:
             param_dict = json.load(f)
 
         gnn = GraphSAGE(**param_dict)
         # load state dict
-
-        state_dict = torch.load(
-            f"{pretrain_path}_{llm_name}_model.pth", weights_only=False
-        )
-        gnn.load_state_dict(state_dict)
+        self.pretrain_path = pretrain_path
 
         super().__init__(llm, gnn, projector_out_channels, n_gnn_toks)
 
