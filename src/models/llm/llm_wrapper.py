@@ -72,7 +72,9 @@ class LLM(torch.nn.Module):
         label_input_ids = label.input_ids[i][:MAX_NEW_TOKENS]
         if suffix_ids:
             label_input_ids = label_input_ids + suffix_ids
+            print("suffix ids", suffix_ids)
         label_input_ids += [self.tokenizer.eos_token_id]
+        print("label input_ids", label_input_ids)
         return label_input_ids
 
     def _input_ids(
@@ -157,6 +159,7 @@ class LLM(torch.nn.Module):
         answer: Optional[List[str]] = None,
         modifier: Optional[Modifier] = None,
     ) -> tuple:
+        print(answer)
         (batch_size, question, context, prefix_embeds, suffix_embeds, suffix_ids,
          pad_embeds) = self._encode_inputs(question, context)
         
