@@ -105,7 +105,7 @@ def train_with_lightning(
 
     trainer = pl.Trainer(
         max_epochs=FLAGS.epochs,
-        log_every_n_steps=100,
+        log_every_n_steps=10,
         accelerator=FLAGS.accelerator,
         devices=FLAGS.num_gpus,
         num_nodes=FLAGS.num_nodes,
@@ -113,6 +113,7 @@ def train_with_lightning(
         callbacks=[checkpoint_callback],
         logger=wandb_logger,
         check_val_every_n_epoch=1,
+        precision="bf16"
     )
     with trainer.init_module(empty_init=True):
         model = initialize_model(FLAGS.lr)
@@ -126,17 +127,12 @@ def test_with_lightning(dataset):
         num_nodes=1,
         limit_test_batches=1.0 if FLAGS.max_samples == -1 else FLAGS.max_samples,
     )
-    with trainer.init_module():
-        try:
-            trainer.test(datamodule=dataset, ckpt_path=f"{FLAGS.save_dir}/{FLAGS.method}/projector_{FLAGS.llm_model_name}_{FLAGS.dataset}_seed_{FLAGS.seed}.ckpt")
-        except Exception as e:
-            if FLAGS.method == "llm-only":
-                model = initialize_model(FLAGS.lr)
-                logging.info("Loading LLM only model. No checkpoint found.")
-                trainer.test(datamodule=dataset, model=model)
-            else:
-                logging.error("Error loading model checkpoint: %s", e)
-                return
+    model = initialize_model(FLAGS.lr)
+    if FLAGS.method == "llm-only":
+        logging.info("Loading LLM only model. No checkpoint found.")
+        trainer.test(datamodule=dataset, model=model)
+    else:
+        trainer.test(model=model, datamodule=dataset, ckpt_path=f"{FLAGS.save_dir}/{FLAGS.method}/projector_{FLAGS.llm_model_name}_{FLAGS.dataset}_seed_{FLAGS.seed}.ckpt")
     dataset.evaluator.log_raw()
     metrics = dataset.evaluator.compute_metrics()
     return metrics
@@ -164,7 +160,7 @@ def main(argv):
             entity=FLAGS.wandb_entity,
             name=f"{FLAGS.method}_{FLAGS.llm_model_name}_{FLAGS.dataset}_seed_{FLAGS.seed}",
             config=FLAGS.flag_values_dict(),
-            log_model=True,
+            log_model=False,
             save_dir=FLAGS.save_dir,
             mode=FLAGS.wandb_mode,
         )
