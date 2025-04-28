@@ -60,7 +60,7 @@ class BaseGLM(torch.nn.Module):
         #         **kwargs,
         #     )
         # else:
-        return self._in_house_generate(inputs_embeds, attention_mask, max_length)
+        return self._in_house_generate(inputs_embeds.squeeze(0), attention_mask, max_length)
 
     def prepare_projector(self):
         r"""
