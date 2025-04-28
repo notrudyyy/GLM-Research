@@ -56,6 +56,7 @@ class LLMOnly(BaseGLM):
     def forward(
         self,
         data: Batch,
+        graph_data=None,
     ):
         self.llm.eval()
 
@@ -91,7 +92,13 @@ class LLMOnly(BaseGLM):
         return outputs.loss
 
     @torch.no_grad()
-    def inference(self, data, max_out_tokens: int, modifier: Optional[Modifier] = None):
+    def inference(
+        self,
+        data,
+        max_out_tokens: int,
+        graph_data=None,
+        modifier: Optional[Modifier] = None,
+    ):
         self.llm.eval()
 
         # Extract optional fields if they exist.
@@ -124,3 +131,36 @@ class LLMOnly(BaseGLM):
                 return_dict_in_generate=True,
             )
         return self.llm.tokenizer.batch_decode(outputs, skip_special_tokens=True)
+
+
+class LLMOnlyLightningModule(pl.LightningModule):
+    def __init__(self, model, lr=1e-3, graph_data=None):
+        super().__init__()
+        self.model = model
+        self.lr = lr
+        # Set to False because we only care about the projector
+        self.strict_loading = False
+
+    def forward(self, batch):
+        return self.model(batch)
+
+    def training_step(self, batch, batch_idx):
+        loss = self(batch)
+        self.log("train_loss", loss)
+        return loss
+
+    def validation_step(self, batch, batch_idx):
+        loss = self(batch)
+        self.log("val_loss", loss, batch_size=1, sync_dist=True)
+        return loss
+
+    def configure_optimizers(self):
+        # Only parameters with requires_grad=True will be optimized.
+        optimizer = torch.optim.AdamW(
+            filter(lambda p: p.requires_grad, self.model.parameters()), lr=self.lr
+        )
+        return optimizer
+
+    def state_dict(self):
+        # Don't save the llm//gnn, it is not being trained
+        return {k: v for k, v in super().state_dict().items() if "projector" in k}

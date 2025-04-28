@@ -164,6 +164,7 @@ class RawExampleDataset(Dataset):
 class KGQADataset(BaseDataset):
     def __init__(self, dataset_name: str, root: str, use_pcst: bool = True, **kwargs):
         self.use_pcst = use_pcst
+        self.type = "graph"
         super().__init__(dataset_name, root, **kwargs)
         # load the dataset
         self.load(self.processed_paths[0])
