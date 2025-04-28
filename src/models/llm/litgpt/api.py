@@ -281,7 +281,7 @@ class LLM(torch.nn.Module):
             model = fabric.setup_module(model)
         else:
             preprocessor = Preprocessor(tokenizer, device="cuda" if torch.cuda.is_available() else "cpu")
-            model = None
+            model = modelclass(config)
             fabric = None
 
         return cls(
