@@ -116,7 +116,7 @@ class GenericModel(pl.LightningModule):
     def forward(self, batch):
         if hasattr(self, "graph_data"):
             if self._cached_graph_data is None:
-                self._cached_graph_data = Data.from_dict(self.graph_data).to(batch.x)
+                self._cached_graph_data = Data.from_dict(self.graph_data).to(self.device)
             return self.model(batch, self._cached_graph_data)
         else:
             return self.model(batch)
