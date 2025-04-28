@@ -126,6 +126,7 @@ def test_with_lightning(dataset):
         devices=1,
         num_nodes=1,
         limit_test_batches=1.0 if FLAGS.max_samples == -1 else FLAGS.max_samples,
+        precision="bf16-mixed"
     )
     model = initialize_model(FLAGS.lr)
     if FLAGS.method == "llm-only":
