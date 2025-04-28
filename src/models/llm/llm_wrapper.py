@@ -72,6 +72,7 @@ class LLM(torch.nn.Module):
         label_input_ids = label.input_ids[i][:MAX_NEW_TOKENS]
         if suffix_ids:
             label_input_ids = label_input_ids + suffix_ids
+        label_input_ids += [self.tokenizer.eos_token_id]
         return label_input_ids
 
     def _input_ids(

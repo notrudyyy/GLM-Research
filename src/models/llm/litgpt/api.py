@@ -118,6 +118,9 @@ class LLM(torch.nn.Module):
         )
         print("input shape is", input_ids.shape if input_ids is not None else inputs_embeds.shape, "and next pred token ids are", torch.argmax(logits[:, -1, :], dim=-1))
         if target_ids is not None:
+            print("ALSO")
+            print(target_ids[:, -5:])
+        if target_ids is not None:
             if loss_fn is None:
                 loss_fn = chunked_cross_entropy
             loss = loss_fn(logits[..., :-1, :], target_ids[..., 1:])
