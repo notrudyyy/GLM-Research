@@ -16,7 +16,7 @@ from tqdm import tqdm
 # Import WandbLogger for logging
 from pytorch_lightning.loggers import WandbLogger
 
-from src.utils import get_glm_lightning_module, initialize_model, load_dataset
+from src.utils import get_glm_lightning_module, initialize_model, load_dataset, GenericModel
 from src.data import get_dataset
 from src.data.cora import CoraDataset
 from src.data.pubmed import PubMedDataset
@@ -86,8 +86,8 @@ def set_seed(seed: int) -> None:
 
 
 def load_model(dataset):
-    model = initialize_model(FLAGS.lr, graph_data=dataset.graph_data)
-    model = get_glm_lightning_module(FLAGS.method).load_from_checkpoint(
+    model = initialize_model(FLAGS.lr)
+    model = GenericModel.load_from_checkpoint(
         f"{FLAGS.save_dir}/{FLAGS.method}/projector_{FLAGS.llm_model_name}_{FLAGS.dataset}_seed_{FLAGS.seed}.ckpt",
         model=model.model,
         lr=FLAGS.lr,
