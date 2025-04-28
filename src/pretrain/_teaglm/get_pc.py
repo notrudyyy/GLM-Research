@@ -34,7 +34,7 @@ def get_pc(
 
     llm_embeds = llm.get_input_embeddings().weight.data
 
-    numpy_matrix = llm_embeds.numpy()
+    numpy_matrix = llm_embeds.numpy(force=True)
 
     pca = PCA(n_components=n_components)
     pca.fit(numpy_matrix)
