@@ -136,7 +136,7 @@ def test_with_lightning(dataset):
             else:
                 logging.error("Error loading model checkpoint: %s", e)
                 return
-    trainer.fit(model=model, datamodule=dataset)
+    trainer.test(model=model, datamodule=dataset)
     dataset.evaluator.log_raw()
     metrics = dataset.evaluator.compute_metrics()
     return metrics
