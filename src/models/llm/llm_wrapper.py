@@ -197,7 +197,7 @@ class LLM(torch.nn.Module):
         inputs_embeds, attention_mask, label_input_ids = self._pad_embeds(
             pad_embeds, batch_inputs_embeds, batch_attention_mask,
             batch_label_input_ids)
-        print(self.tokenizer.decode_batch(label_input_ids[:, -10:]))
+        print(self.tokenizer.batch_decode(label_input_ids[:, -10:]))
 
         return inputs_embeds, attention_mask, label_input_ids
 
