@@ -54,6 +54,8 @@ class LLM(torch.nn.Module):
         self.dtype = dtype
         self.autocast_context = torch.amp.autocast(device_type="cuda", dtype=dtype)
         self._initialize_template_parts()
+        pad_embed = self.word_embedding(torch.tensor(self.tokenizer.pad_token_id)).unsqueeze(0)
+        self.register_buffer('pad_embeds', pad_embed)
 
     def _initialize_template_parts(self):
         prefix_embeds, suffix_embeds, suffix_ids = self._extract_template_parts()
