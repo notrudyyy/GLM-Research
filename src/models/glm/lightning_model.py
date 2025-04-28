@@ -53,7 +53,8 @@ class GenericModel(pl.LightningModule):
             **self.glm_kwargs,
         )
         self.hasconfigured = False
-    
+        self._cached_graph_data = None    
+
     def reset_parameters(self):
         if not any(p.is_meta for p in self.model.parameters()):
             self.model.reset_parameters()
@@ -67,7 +68,7 @@ class GenericModel(pl.LightningModule):
             self.llm.model_name,
             "lit_model.pth"
         )
-        state_dict = torch.load(path, map_location="cpu", mmap=True, weights_only=False)
+        state_dict = torch.load(path, mmap=True, weights_only=False)
         self.llm.llm.load_state_dict(state_dict, strict=False, assign=any(p.is_meta for p in self.llm.llm.parameters()))
         self.llm.tokenizer = AutoTokenizer.from_pretrained(
             self.llm.model_name,
@@ -107,12 +108,6 @@ class GenericModel(pl.LightningModule):
                     self.graph_data[key] = getattr(self, f"gd_{key}")
                 else:
                     self.graph_data[key] = val
-        elif hasattr(self.trainer.datamodule.dataset, "graph_data"):
-            for key, val in self.graph_data.items():
-                if type(val) is torch.Tensor:
-                    delattr(self, f"gd_{key}")
-            delattr(self, "graph_data")
-
     def on_test_start(self):
         self.evaluator = self.trainer.datamodule.evaluator
         self.max_tok_len = self.evaluator.max_class_toklen(self.model.llm.tokenizer)
@@ -120,8 +115,11 @@ class GenericModel(pl.LightningModule):
 
     def forward(self, batch):
         if hasattr(self, "graph_data"):
-            return self.model(batch, Data.from_dict(self.graph_data))
-        return self.model(batch)
+            if self._cached_graph_data is None:
+                self._cached_graph_data = Data.from_dict(self.graph_data).to(batch.x)
+            return self.model(batch, self._cached_graph_data)
+        else:
+            return self.model(batch)
 
     def training_step(self, batch, batch_idx):
         loss = self(batch)
