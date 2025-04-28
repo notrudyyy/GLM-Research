@@ -67,6 +67,7 @@ class LLMOnly(BaseGLM):
     def forward(
         self,
         data: Batch,
+        graph_data=None,
     ):
         self.llm.eval()
 
@@ -108,7 +109,13 @@ class LLMOnly(BaseGLM):
         return outputs.loss
 
     @torch.no_grad()
-    def inference(self, data, max_out_tokens: int, modifier: Optional[Modifier] = None):
+    def inference(
+        self,
+        data,
+        max_out_tokens: int,
+        graph_data=None,
+        modifier: Optional[Modifier] = None,
+    ):
         self.llm.eval()
 
         # Extract optional fields if they exist.
@@ -144,7 +151,7 @@ class LLMOnly(BaseGLM):
 
 
 class LLMOnlyLightningModule(pl.LightningModule):
-    def __init__(self, model, lr=1e-3):
+    def __init__(self, model, lr=1e-3, graph_data=None):
         super().__init__()
         self.model = model
         self.lr = lr
