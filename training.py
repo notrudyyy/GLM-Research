@@ -128,15 +128,15 @@ def test_with_lightning(dataset):
     )
     with trainer.init_module():
         try:
-            model = GenericModel.load_from_checkpoint(f"{FLAGS.save_dir}/{FLAGS.method}/projector_{FLAGS.llm_model_name}_{FLAGS.dataset}_seed_{FLAGS.seed}.ckpt")
+            trainer.test(datamodule=dataset, ckpt_path=f"{FLAGS.save_dir}/{FLAGS.method}/projector_{FLAGS.llm_model_name}_{FLAGS.dataset}_seed_{FLAGS.seed}.ckpt")
         except Exception as e:
             if FLAGS.method == "llm-only":
                 model = initialize_model(FLAGS.lr)
                 logging.info("Loading LLM only model. No checkpoint found.")
+                trainer.test(datamodule=dataset, model=model)
             else:
                 logging.error("Error loading model checkpoint: %s", e)
                 return
-    trainer.test(model=model, datamodule=dataset)
     dataset.evaluator.log_raw()
     metrics = dataset.evaluator.compute_metrics()
     return metrics
