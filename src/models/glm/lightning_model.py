@@ -139,7 +139,7 @@ class GenericModel(pl.LightningModule):
 
     def configure_optimizers(self):
         # Note that LLM already ensures that non-Lora params are frozen
-        if self.model_name in ["g-retriever", "node-g-retriever", "llm-only"]:
+        if self.model_name not in ["g-retriever", "node-g-retriever", "llm-only"]:
             for param in self.model.gnn.parameters():
                 param.requires_grad = True
         # Only parameters with requires_grad=True will be optimized.
