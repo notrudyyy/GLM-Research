@@ -116,6 +116,7 @@ class LLM(torch.nn.Module):
             inputs_embeds=inputs_embeds,
             attn_mask=attention_mask,
         )
+        print("input_ids shape is", input_ids.shape, "and next pred token ids are", torch.argmax(logits[:, -1, :], dim=-1))
         if target_ids is not None:
             if loss_fn is None:
                 loss_fn = chunked_cross_entropy

@@ -93,7 +93,7 @@ class GenericModel(pl.LightningModule):
                 f"{self.model.pretrain_path}_{self.model.llm_name}_model.pth", weights_only=False
             )
             self.model.gnn.load_state_dict(state_dict, strict=False)
-        self.model.EOS_TOKEN_ID = self.llm.tokenizer("[/s]", add_special_tokens=False).input_ids[0]
+        self.model.EOS_TOKEN_ID = -100
         self.model.LLM_EOS_TOKEN_ID = self.llm.tokenizer.eos_token_id
         self.model.word_embedding = self.llm.word_embedding
         # Setup graph data to prevent expensive copiess
