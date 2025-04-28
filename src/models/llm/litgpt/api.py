@@ -543,7 +543,7 @@ class LLM(torch.nn.Module):
 
         device = inputs_embeds.device
         tokens = []
-        input_pos = torch.arange(0, prompt_length, device=device, dtype=torch.int64)
+        input_pos = torch.arange(0, prompt_length, device=device, dtype=torch.int64).unsqueeze(0)
         if self.model.__class__.__name__ != 'ThunderModule':
             input_pos_maxp1 = torch.tensor(prompt_length, device=device)
         else:
