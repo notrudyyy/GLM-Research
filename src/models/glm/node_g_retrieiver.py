@@ -50,11 +50,9 @@ class NodeGRetriever(BaseGLM):
         self,
         llm: LLM,
         projector_out_channels: int,
-        use_lora: bool = False,
         n_gnn_toks: int = 1,
         pretrain_path: str = None,
     ) -> None:
-
         dataset_name = pretrain_path.split("pretrain_")[1].split("_seed_")[0]
         with open(f"src/g_ret_params.json", "r") as f:
             try:
@@ -68,31 +66,9 @@ class NodeGRetriever(BaseGLM):
             except KeyError:
                 raise KeyError(f"Dataset {dataset_name} not found in g_ret_params.json")
 
-        if use_lora:
-            from peft import (
-                LoraConfig,
-                get_peft_model,
-                prepare_model_for_kbit_training,
-            )
-
-            self.llm_generator = prepare_model_for_kbit_training(self.llm_generator)
-            lora_r: int = 8
-            lora_alpha: int = 16
-            lora_dropout: float = 0.05
-            lora_target_modules = ["q_proj", "v_proj"]
-            config = LoraConfig(
-                r=lora_r,
-                lora_alpha=lora_alpha,
-                target_modules=lora_target_modules,
-                lora_dropout=lora_dropout,
-                bias="none",
-                task_type="CAUSAL_LM",
-            )
-            self.llm_generator = get_peft_model(self.llm_generator, config)
-
         gnn = GraphSAGE(**param_dict)
 
-        super().__init__(llm, gnn, use_lora, projector_out_channels, n_gnn_toks)
+        super().__init__(llm, gnn, projector_out_channels, n_gnn_toks)
 
         self.prepare_projector()
 

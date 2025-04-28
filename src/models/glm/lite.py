@@ -26,7 +26,6 @@ class GLMLite(BaseGLM):
         self,
         llm: LLM,
         projector_out_channels: int,
-        use_lora: bool = False,
         n_gnn_toks: int = 1,
         pretrain_path: str = None,
     ) -> None:
@@ -40,7 +39,7 @@ class GLMLite(BaseGLM):
         state_dict = torch.load(f"{pretrain_path}_model.pth", weights_only=False)
         gnn.load_state_dict(state_dict)
         
-        super().__init__(llm, gnn, use_lora, projector_out_channels, n_gnn_toks)
+        super().__init__(llm, gnn, projector_out_channels, n_gnn_toks)
 
         self.prepare_projector()
 

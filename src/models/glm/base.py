@@ -1,3 +1,4 @@
+import os
 import torch
 from absl import logging
 from src.modifiers import Modifier
@@ -29,6 +30,7 @@ class BaseGLM(torch.nn.Module):
         self.n_gnn_toks = n_gnn_toks
         self.projector_out_channels = projector_out_channels
         self.projector = None
+        self.llm_name = os.path.basename(llm.model_name)
         
     def __repr__(self):
         return (

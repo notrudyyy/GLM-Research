@@ -28,12 +28,11 @@ class LLMOnly(BaseGLM):
         self,
         llm: LLM,
         projector_out_channels: int,
-        use_lora: bool = False,
         n_gnn_toks: int = 1,
         pretrain_path: str = None,
     ) -> None:
         super().__init__(
-            llm, use_lora=use_lora, projector_out_channels=0, n_gnn_toks=0, gnn=None
+            llm, projector_out_channels=0, n_gnn_toks=0, gnn=None
         )
 
         self.prepare_projector()
