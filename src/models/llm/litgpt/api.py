@@ -514,8 +514,8 @@ class LLM(torch.nn.Module):
                 "The model is not initialized yet; use the .distribute() "
                 "or .trainer_setup() method to initialize the model."
             )
-        if len(inputs_embeds.shape) != 2:
-            raise ValueError(f"Expected 2 dimensions for inputs_embeds but received {len(inputs_embeds.shape)}.")
+        if len(inputs_embeds.shape) != 3:
+            raise ValueError(f"Expected 3 dimensions for inputs_embeds but received {len(inputs_embeds.shape)}.")
         # Cache the embedding layer outside the loop.
         prompt_length = inputs_embeds.size(0)
         max_returned_tokens = prompt_length + max_new_tokens
@@ -554,13 +554,13 @@ class LLM(torch.nn.Module):
                 inputs_embeds=inputs_embeds,
                 input_pos=input_pos,
                 input_pos_maxp1=input_pos_maxp1,
-                append_ids=torch.cat(tokens, dim=1),
+                append_ids=torch.cat(tokens, dim=1) if len(tokens) == 0 else None,
             )
             next_token_logits = logits[:, -1, :]
             next_token_id = next_token_logits.argmax(dim=-1, keepdim=True)
+            tokens.append(next_token_id)
             if next_token_id.item() == EOS_TOKEN_ID or next_token_id.item() == LLM_EOS_TOKEN_ID:
                 break
-            tokens.append(next_token_id)
 
         # Concatenate generated token ids.
         generated_sequence = torch.cat(tokens, dim=1)
