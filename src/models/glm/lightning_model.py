@@ -135,11 +135,20 @@ class GenericModel(pl.LightningModule):
         return loss
     
     def test_step(self, batch, batch_idx):
-        out_seq = self.model.inference(
-            batch,
-            max_out_tokens=self.max_tok_len,
-            graph_data=self._cached_graph_data if hasattr(self, "graph_data") else None
-        )[0]
+        if hasattr(self, "graph_data"):
+            if self._cached_graph_data is None:
+                self._cached_graph_data = Data.from_dict(self.graph_data).to(self.device)
+            out_seq = self.model.inference(
+                batch,
+                max_out_tokens=self.max_tok_len,
+                graph_data=self._cached_graph_data
+            )[0]
+        else:
+            out_seq = self.model.inference(
+                batch,
+                max_out_tokens=self.max_tok_len,
+                graph_data=None
+            )[0]
         self.evaluator(batch, out_seq)
 
     def configure_optimizers(self):
