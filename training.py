@@ -113,7 +113,7 @@ def train_with_lightning(
         callbacks=[checkpoint_callback],
         logger=wandb_logger,
         check_val_every_n_epoch=1,
-        precision="bf16"
+        precision="bf16-mixed"
     )
     with trainer.init_module(empty_init=True):
         model = initialize_model(FLAGS.lr)
