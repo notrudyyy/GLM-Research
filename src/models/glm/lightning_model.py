@@ -136,7 +136,9 @@ class GenericModel(pl.LightningModule):
     
     def test_step(self, batch, batch_idx):
         out_seq = self.model.inference(
-            batch, max_out_tokens=self.max_tok_len, graph_data=self.graph_data
+            batch,
+            max_out_tokens=self.max_tok_len,
+            graph_data=self._cached_graph_data if hasattr(self, "graph_data") else None
         )[0]
         self.evaluator(batch, out_seq)
 
