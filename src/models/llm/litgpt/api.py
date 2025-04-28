@@ -117,8 +117,6 @@ class LLM(torch.nn.Module):
             attn_mask=attention_mask,
         )
         if target_ids is not None:
-            print(target_ids[:, -10:])
-        if target_ids is not None:
             if loss_fn is None:
                 loss_fn = chunked_cross_entropy
             loss = loss_fn(logits[..., :-1, :], target_ids[..., 1:])
@@ -550,6 +548,9 @@ class LLM(torch.nn.Module):
             input_pos_maxp1 = torch.tensor(prompt_length, device=device)
         else:
             input_pos_maxp1 = None
+        
+        print(f"{input_pos.shape=}")
+        print(f"{inputs_embeds.shape=}")
         
         for current_idx in range(max_returned_tokens - prompt_length):
             logits = self.model(
