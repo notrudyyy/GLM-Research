@@ -15,6 +15,9 @@ import src.models.llm.litgpt.lora as litgptlora
 from transformers import AutoTokenizer
 from src.models.llm.llm_wrapper import PADDING_SIDE
 
+from absl import flags
+FLAGS = flags.FLAGS
+
 mapper = {
     "glm-lite": GLMLite,
     "tea-glm": TEA_GLM,
@@ -123,12 +126,12 @@ class GenericModel(pl.LightningModule):
 
     def training_step(self, batch, batch_idx):
         loss = self(batch)
-        self.log("train_loss", loss)
+        self.log("train_loss", loss, batch_size=FLAGS.batch_size)
         return loss
     
     def validation_step(self, batch, batch_idx):
         loss = self(batch)
-        self.log("val_loss", loss, sync_dist=True)
+        self.log("val_loss", loss, sync_dist=True, batch_size=FLAGS.batch_size)
         return loss
     
     def test_step(self, batch, batch_idx):
