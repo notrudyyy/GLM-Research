@@ -42,6 +42,8 @@ class TEA_GLM(BaseGLM):
         super().__init__(llm, gnn, projector_out_channels, n_gnn_toks)
 
         self.prepare_projector()
+        del self.gnn.fc1
+        del self.gnn.fc2
 
     def prepare_projector(self):
         projector_in_channels = self.gnn.n_classes
