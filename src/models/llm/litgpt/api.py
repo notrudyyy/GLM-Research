@@ -554,7 +554,7 @@ class LLM(torch.nn.Module):
                 inputs_embeds=inputs_embeds,
                 input_pos=input_pos,
                 input_pos_maxp1=input_pos_maxp1,
-                append_ids=torch.cat(tokens, dim=1) if len(tokens) == 0 else None,
+                append_ids=torch.cat(tokens, dim=1) if len(tokens) != 0 else None,
             )
             next_token_logits = logits[:, -1, :]
             next_token_id = next_token_logits.argmax(dim=-1, keepdim=True)
