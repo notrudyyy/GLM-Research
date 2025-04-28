@@ -18,13 +18,16 @@ from .evaluators.computers_evaluator import ComputersEvaluator
 from .evaluators.cora_evaluator import CoraEvaluator
 from .evaluators.expla_evaluator import ExplaGraphsEvaluator
 from .evaluators.pubmed_evaluator import PubMedEvaluator
+from .evaluators.history_evaluator import HistoryEvaluator
+from .evaluators.photo_evaluator import PhotoEvaluator
+from .evaluators.web_qsp_evaluator import WebQSPEvaluator
 
 mapper = {
     "cora": (CoraDataset, CoraEvaluator),
     "pubmed": (PubMedDataset, PubMedEvaluator),
     "expla_graphs": (ExplaGraphsDataset, ExplaGraphsEvaluator),
-    "cwq": (CWQDataset, None),
-    "web_qsp": (WebQSPDataset, None),
+    "cwq": (ComplexWebQuestionsDataset, None),
+    "web_qsp": (WebQuestionsDataset, WebQSPEvaluator),
     "cora-lp": (CoraLinkPredictionDataset, None),
     "clegr-facts": (CLEGRFactsDataset, CLEGREvaluator),
     "clegr-reasoning": (CLEGRReasoningDataset, CLEGREvaluator),
