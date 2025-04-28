@@ -81,15 +81,13 @@ class LLMOnly(BaseGLM):
             label_input_ids,
         ) = self.llm._get_embeds(data.question, con, None, data.label)
 
-        with self.llm.autocast_context:
-            outputs = self.llm_generator(
-                inputs_embeds=inputs_embeds,
-                attention_mask=attention_mask,
-                return_dict=True,
-                labels=label_input_ids,
-            )
+        _, loss = self.llm_generator(
+            inputs_embeds=inputs_embeds,
+            attention_mask=attention_mask,
+            target_ids=label_input_ids,
+        )
 
-        return outputs.loss
+        return loss
 
     @torch.no_grad()
     def inference(
@@ -123,13 +121,12 @@ class LLMOnly(BaseGLM):
         inputs_embeds, attention_mask, _ = self.llm._get_embeds(
             question, con, None, modifier=modifier
         )
-        with self.llm.autocast_context:
-            outputs = self.generate(
-                inputs_embeds=inputs_embeds,
-                attention_mask=attention_mask,
-                max_length=max_out_tokens,
-                return_dict_in_generate=True,
-            )
+        outputs = self.generate(
+            inputs_embeds=inputs_embeds,
+            attention_mask=attention_mask,
+            max_length=max_out_tokens,
+            return_dict_in_generate=True,
+        )
         return self.llm.tokenizer.batch_decode(outputs, skip_special_tokens=True)
 
 
