@@ -53,6 +53,7 @@ class LLM(torch.nn.Module):
         self.device = self.llm.device
         self.dtype = dtype
         self.autocast_context = torch.amp.autocast(device_type="cuda", dtype=dtype)
+        self._initialize_template_parts()
 
     def _initialize_template_parts(self):
         prefix_embeds, suffix_embeds, suffix_ids = self._extract_template_parts()
