@@ -139,11 +139,9 @@ class GenericModel(pl.LightningModule):
 
     def configure_optimizers(self):
         # Note that LLM already ensures that non-Lora params are frozen
-        gnn_requires_grad = True
-        if self.model_name not in ["g-retriever", "node-g-retriever", "llm-only"]:
-            gnn_requires_grad = False
-        for param in self.model.gnn.parameters():
-            param.requires_grad = gnn_requires_grad
+        if self.model_name in ["g-retriever", "node-g-retriever", "llm-only"]:
+            for param in self.model.gnn.parameters():
+                param.requires_grad = True
         # Only parameters with requires_grad=True will be optimized.
         optimizer = torch.optim.AdamW(
             filter(lambda p: p.requires_grad, self.trainer.model.parameters()), lr=self.lr
@@ -154,4 +152,6 @@ class GenericModel(pl.LightningModule):
         # Don't save the llm//gnn, it is not being trained
         if self.model_name not in ["g-retriever", "node-g-retriever", "llm-only"]:
             return {k: v for k, v in super().state_dict().items() if "projector" in k}
+        if self.model_name == "llm-only":
+            return {}
         return {k: v for k, v in super().state_dict().items() if "projector" in k or "gnn" in k}
