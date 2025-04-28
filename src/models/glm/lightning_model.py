@@ -62,9 +62,6 @@ class GenericModel(pl.LightningModule):
         if self.hasconfigured:
             return
         self.hasconfigured = True
-        # At some point add the ModelParallelStrategy here from the lightning example in github.
-    
-    def on_train_start(self):
         path = os.path.join(
             "checkpoints/",
             self.llm.model_name,
