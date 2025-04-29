@@ -127,7 +127,7 @@ class LLM(torch.nn.Module):
         label: BatchEncoding,
     ) -> List[int]:
         label_input_ids = label.input_ids[i][:MAX_NEW_TOKENS]
-        if self.model_name == "microsoft/Phi-3.5-Mini-Instruct":
+        if self.model_name == "microsoft/Phi-3.5-mini-instruct":
             end_token = "<|end|>"
             end_token_id = self.tokenizer.encode(end_token, add_special_tokens=False)[0]
             label_input_ids += [end_token_id]
