@@ -567,6 +567,8 @@ class LLM(torch.nn.Module):
         )
         tokens.append(next_token_id)
         input_pos = torch.tensor([prompt_length], device=device, dtype=torch.int64).unsqueeze(0)
+        if input_pos_maxp1 is not None:
+            input_pos_maxp1.add_(1)
 
         for current_idx in range(1, max_returned_tokens - prompt_length):
             if next_token_id.item() == EOS_TOKEN_ID or next_token_id.item() == LLM_EOS_TOKEN_ID:
