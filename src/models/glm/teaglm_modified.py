@@ -225,11 +225,26 @@ class TEA_GLM_CLIP_LightningModule(pl.LightningModule):
         return loss
 
     def configure_optimizers(self):
-        # Only parameters with requires_grad=True will be optimized.
+        # Optimizer on trainable parameters
         optimizer = torch.optim.AdamW(
-            filter(lambda p: p.requires_grad, self.model.parameters()), lr=self.lr
+            filter(lambda p: p.requires_grad, self.model.parameters()),
+            lr=self.hparams.lr,
         )
-        return optimizer
+        # StepLR scheduler
+        scheduler = torch.optim.lr_scheduler.StepLR(
+            optimizer,
+            step_size=self.hparams.scheduler_step_size,
+            gamma=self.hparams.scheduler_gamma,
+        )
+        # Return both optimizer and scheduler
+        return {
+            'optimizer': optimizer,
+            'lr_scheduler': {
+                'scheduler': scheduler,
+                'interval': 'epoch',  # call every epoch
+                'monitor': 'val_loss',  # for ReduceLROnPlateau (not used here)
+            }
+        }
 
     def state_dict(self):
         # Don't save the llm//gnn, it is not being trained

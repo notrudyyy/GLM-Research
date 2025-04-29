@@ -44,10 +44,10 @@ class CrossAttentionMH(nn.Module):
             value=question_embeds,
             key_padding_mask=key_padding_mask,
         )  # [B, N_pad, H]
-        
+
         logging.debug(f"Attn out dtype: {attn_out.dtype}")
         logging.debug(f"X_dense dtype: {x_dense.dtype}")
-        
+
         out = self.norm(x_dense + self.dropout(attn_out))
         # 4) mask padded-node outputs
         out = out.masked_fill(~node_mask.unsqueeze(-1), 0.0)
@@ -180,18 +180,21 @@ class NodeGRetriever(BaseGLM):
 
         x_proj = self.projector(x)
         logging.debug(f"Graph projection shape: {x.shape}")
-        
+
         # set proj dtype to llm dtype
         x_proj = x_proj.to(self.llm.dtype)
-        
+
         # print dtypes
         logging.debug(f"X shape: {x.shape}, X dtype: {x.dtype}")
         logging.debug(f"X_proj shape: {x_proj.shape}, X_proj dtype: {x_proj.dtype}")
-        logging.debug(f"Question embeds shape: {question_embeds.shape} , Question embeds dtype: {question_embeds.dtype}")
-        logging.debug(f"Attention mask shape: {attention_mask.shape}, Attention mask dtype: {attention_mask.dtype}")
+        logging.debug(
+            f"Question embeds shape: {question_embeds.shape} , Question embeds dtype: {question_embeds.dtype}"
+        )
+        logging.debug(
+            f"Attention mask shape: {attention_mask.shape}, Attention mask dtype: {attention_mask.dtype}"
+        )
         # dtypes of models
-        
-        
+
         xs = self.cross_attn(x_proj, data.batch, question_embeds, attention_mask)
 
         logging.debug(f"XS shape: {xs[0].shape}, {xs[1].shape}, XS length: {len(xs)}")
@@ -319,11 +322,26 @@ class NodeGRetrieverLightningModule(pl.LightningModule):
         return loss
 
     def configure_optimizers(self):
-        # Only parameters with requires_grad=True will be optimized.
+        # Optimizer on trainable parameters
         optimizer = torch.optim.AdamW(
-            filter(lambda p: p.requires_grad, self.model.parameters()), lr=self.lr
+            filter(lambda p: p.requires_grad, self.model.parameters()),
+            lr=self.hparams.lr,
         )
-        return optimizer
+        # StepLR scheduler
+        scheduler = torch.optim.lr_scheduler.StepLR(
+            optimizer,
+            step_size=self.hparams.scheduler_step_size,
+            gamma=self.hparams.scheduler_gamma,
+        )
+        # Return both optimizer and scheduler
+        return {
+            "optimizer": optimizer,
+            "lr_scheduler": {
+                "scheduler": scheduler,
+                "interval": "epoch",  # call every epoch
+                "monitor": "val_loss",  # for ReduceLROnPlateau (not used here)
+            },
+        }
 
     def state_dict(self):
         # Don't save the llm, it is not being trained

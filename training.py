@@ -6,7 +6,11 @@ from tqdm import tqdm
 from absl import app, flags, logging
 import wandb
 from lightning.pytorch.loggers import WandbLogger
-from lightning.pytorch.callbacks import ModelCheckpoint, EarlyStopping
+from lightning.pytorch.callbacks import (
+    ModelCheckpoint,
+    EarlyStopping,
+    LearningRateMonitor,
+)
 from lightning.pytorch.strategies import DDPStrategy
 
 # Import project modules
@@ -94,15 +98,21 @@ def train_with_lightning(
         )
         raise FileExistsError(f"Checkpoint exists: {ckpt_path}")
 
+    lr_monitor = LearningRateMonitor(logging_interval="step")
+
+    # Trainer with gradient clipping
     trainer = pl.Trainer(
         max_epochs=epochs,
-        log_every_n_steps=100,
+        log_every_n_steps=10,
         accelerator=FLAGS.accelerator,
         devices=FLAGS.num_gpus,
         strategy=strategy,
-        callbacks=[checkpoint_callback],
+        callbacks=[checkpoint_callback, lr_monitor],
         logger=wandb_logger,
+        gradient_clip_val=FLAGS.gradient_clip_val,
+        gradient_clip_algorithm="norm",
     )
+
     trainer.fit(model=model, train_dataloaders=train_loader, val_dataloaders=val_loader)
     logging.info("Training with Lightning completed.")
 
@@ -224,7 +234,9 @@ def main(argv):
 
         # Evaluate
         evaluator = get_evaluator(FLAGS.dataset)
-        metrics = evaluate(model.model, test_loader, evaluator, graph_data=dataset.graph_data)
+        metrics = evaluate(
+            model.model, test_loader, evaluator, graph_data=dataset.graph_data
+        )
 
         # metrics is a dict, log it with absl
         for key, value in metrics.items():

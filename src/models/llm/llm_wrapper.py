@@ -12,104 +12,148 @@ try:
 except ImportError:
     BatchEncoding = Dict
 
+# Special tokens and settings
+BOS = '<s>[INST]'
+EOS_USER = '[/INST]'
+EOS = '[/s]'
 IGNORE_INDEX = -100
 MAX_TXT_LEN = 16384
 MAX_NEW_TOKENS = 32
+PAD_TOKEN_ID = 0
 PADDING_SIDE = 'left'
+
+# System prompt for chat template extraction
+SYSTEM_PROMPT = "You are a helpful assistant."
 
 
 class LLM(torch.nn.Module):
     r"""A wrapper around a Large Language Model (LLM) from HuggingFace.
 
-    model_name (str): The HuggingFace model name, *e.g.*, "llama2" or
-        "gemma".
-    num_params (int): Number of parameters (in billions), used for device mapping.
-    dtype (torch.dtype, optional): Data type for the LLM (default: torch.bfloat16).
+    model_name (str): The HuggingFace model name, e.g., "llama2" or "gemma".
+    num_params (int): Number of parameters of the model in billions. Used to
+        allocate GPUs based on available memory.
+    dtype (torch.dtype, optional): Data type for model weights. (default: bfloat16)
     """
     def __init__(
         self,
         model_name: str,
         num_params: int,
-        dtype=torch.bfloat16,
+        dtype: torch.dtype = torch.bfloat16,
     ) -> None:
         super().__init__()
+
         from transformers import AutoModelForCausalLM, AutoTokenizer
 
-        # Load tokenizer and model
+        # Configuration for loading the model
         kwargs = dict(revision='main', low_cpu_mem_usage=True)
         kwargs['device_map'] = f"cuda:{torch.cuda.current_device()}"
         kwargs['torch_dtype'] = dtype
 
         print(f"Setting up '{model_name}' with configuration: {kwargs}")
+
+        # Initialize tokenizer
         self.tokenizer = AutoTokenizer.from_pretrained(
             model_name,
             use_fast=False,
         )
-        # Fallback pad token to eos if not provided
-        if self.tokenizer.pad_token_id is None:
-            if self.tokenizer.eos_token_id is None:
-                raise ValueError("Tokenizer must have at least an eos_token_id")
-            self.tokenizer.pad_token_id = self.tokenizer.eos_token_id
+        self.tokenizer.pad_token_id = PAD_TOKEN_ID
         self.tokenizer.padding_side = PADDING_SIDE
 
         # Load model
         self.llm = AutoModelForCausalLM.from_pretrained(model_name, **kwargs)
+        self.word_embedding = self.llm.model.get_input_embeddings()
+
+        # Initialize prefix/suffix template embeddings
+        self._initialize_template_parts()
+
+        # Create and register pad embeddings for left-padding
+        pad_id = self.tokenizer.pad_token_id
+        pad_embed = self.word_embedding.weight[pad_id].unsqueeze(0)  # [1, hidden_size]
+        self.register_buffer('pad_embeds', pad_embed)
+
+        # Device and mixed-precision context
         self.device = self.llm.device
-        self.dtype = dtype
-        self.autocast_context = torch.amp.autocast(device_type="cuda", dtype=dtype)
-
-        # Word embeddings
-        self.word_embedding = self.llm.get_input_embeddings()
-        emb_device = self.word_embedding.weight.device
-
-        # Cache special token ids and embeddings on same device as embeddings
-        self.bos_token_id = self.tokenizer.bos_token_id
-        self.eos_token_id = self.tokenizer.eos_token_id
-        self.pad_token_id = self.tokenizer.pad_token_id
-
-        self.bos_embeds = self.word_embedding(
-            torch.tensor(self.bos_token_id, device=emb_device)
-        )
-        self.pad_embeds = self.word_embedding(
-            torch.tensor(self.pad_token_id, device=emb_device)
+        self.autocast_context = torch.amp.autocast(
+            device_type="cuda", dtype=dtype
         )
 
-        # Cache chat prompt template if available to avoid repeated transfers
-        # (Assumes llm has attribute `chat_template`; adapt as needed)
-        self.chat_template = getattr(self.llm, 'chat_template', None)
+    def _initialize_template_parts(self):
+        prefix_embeds, suffix_embeds = self._extract_template_parts()
+        # Register as buffers so they move with the model
+        if hasattr(self, 'prefix_embeds'):
+            self.prefix_embeds.copy_(prefix_embeds)
+            if suffix_embeds is not None:
+                self.suffix_embeds.copy_(suffix_embeds)
+        else:
+            self.register_buffer('prefix_embeds', prefix_embeds)
+            if suffix_embeds is not None:
+                self.register_buffer('suffix_embeds', suffix_embeds)
+
+    def _extract_template_parts(self) -> tuple:
+        try:
+            if hasattr(self.tokenizer, "apply_chat_template"):
+                MARKER = "CONTENT_MARKER"
+                messages = [
+                    {"role": "system", "content": SYSTEM_PROMPT},
+                    {"role": "user", "content": f"{MARKER}"}
+                ]
+                template_text = self.tokenizer.apply_chat_template(
+                    messages,
+                    tokenize=False,
+                    add_generation_prompt=True
+                )
+                parts = template_text.split(MARKER)
+                prefix = parts[0]
+                suffix = parts[1] if len(parts) > 1 else ""
+
+                # Tokenize and embed
+                prefix_tokens = self.tokenizer(prefix, add_special_tokens=False)
+                prefix_embeds = self.word_embedding(
+                    torch.tensor(prefix_tokens.input_ids, dtype=torch.long)
+                          .to(self.word_embedding.weight.device)
+                )
+
+                suffix_embeds = None
+                if suffix:
+                    suffix_tokens = self.tokenizer(suffix, add_special_tokens=False)
+                    suffix_embeds = self.word_embedding(
+                        torch.tensor(suffix_tokens.input_ids, dtype=torch.long)
+                              .to(self.word_embedding.weight.device)
+                    )
+                return prefix_embeds, suffix_embeds
+        except Exception:
+            # Fallback to empty templates
+            prefix_embeds = self.word_embedding(
+                torch.tensor([], dtype=torch.long)
+                      .to(self.word_embedding.weight.device)
+            )
+            return prefix_embeds, None
 
     def _encode_inputs(
         self,
-        questions: List[str],
-        contexts: Optional[List[str]] = None,
+        question: List[str],
+        context: Optional[List[str]] = None,
     ) -> tuple:
-        batch_size = len(questions)
-        # Apply chat template if available
-        if self.chat_template:
-            # Example: wrap user input using chat_template; adjust to actual API
-            inputs = [self.chat_template.format(role="user", text=q) for q in questions]
-            enc = self.tokenizer(inputs, add_special_tokens=False)
-        else:
-            enc = self.tokenizer(questions, add_special_tokens=False)
+        batch_size = len(question)
+        questions = self.tokenizer(question, add_special_tokens=False)
+        if context is not None:
+            context = self.tokenizer(context, add_special_tokens=False)
 
-        ctx_enc = None
-        if contexts is not None:
-            if self.chat_template:
-                ctx_inputs = [self.chat_template.format(role="system", text=c) for c in contexts]
-                ctx_enc = self.tokenizer(ctx_inputs, add_special_tokens=False)
-            else:
-                ctx_enc = self.tokenizer(contexts, add_special_tokens=False)
-
-        return batch_size, enc, ctx_enc
+        return batch_size, questions, context, self.prefix_embeds, self.suffix_embeds, self.pad_embeds
 
     def _label_input_ids(
         self,
         i: int,
         label: BatchEncoding,
     ) -> List[int]:
-        ids = label.input_ids[i][:MAX_NEW_TOKENS]
-        # Append eos_token_id
-        return ids + [self.eos_token_id]
+        label_input_ids = label.input_ids[i][:MAX_NEW_TOKENS]
+        if self.model_name == "microsoft/Phi-3.5-mini-instruct":
+            end_token = "<|end|>"
+            end_token_id = self.tokenizer.encode(
+                end_token, add_special_tokens=False
+            )[0]
+            label_input_ids += [end_token_id]
+        return label_input_ids
 
     def _input_ids(
         self,
@@ -117,122 +161,155 @@ class LLM(torch.nn.Module):
         context: BatchEncoding,
         question: BatchEncoding,
     ) -> List[int]:
-        ids: List[int] = []
+        input_ids: List[int] = []
         if context is not None:
-            ids += context.input_ids[i][:MAX_TXT_LEN]
-        ids += question.input_ids[i]
-        # Append eos_token_id for user turn
-        ids += [self.eos_token_id]
-        return ids
+            input_ids += context.input_ids[i][:MAX_TXT_LEN]
+        input_ids += question.input_ids[i]
+        return input_ids
 
     def _inputs_embeds(
         self,
+        i: int,
         input_ids: List[int],
+        prefix_embeds: Tensor,
+        suffix_embeds: Optional[Tensor] = None,
+        embedding: Optional[List[Tensor]] = None,
     ) -> Tensor:
-        # Map token ids to embeddings
-        token_tensor = torch.tensor(input_ids, device=self.word_embedding.weight.device)
-        embeds = self.word_embedding(token_tensor)
-        # Prepend bos_embeds
-        return torch.cat([self.bos_embeds.unsqueeze(0), embeds], dim=0)
+        inputs_embeds = self.word_embedding(
+            torch.tensor(input_ids, dtype=torch.long).to(prefix_embeds.device)
+        )
 
-    def _pad_and_build_batch(
+        parts = [prefix_embeds]
+        if embedding is not None and embedding[i] is not None:
+            parts.append(embedding[i])
+        parts.append(inputs_embeds)
+        if suffix_embeds is not None:
+            parts.append(suffix_embeds)
+        return torch.cat(parts, dim=0)
+
+    def _append_embeds(
         self,
-        batch_embeds: List[Tensor],
-        batch_masks: List[List[int]],
-        batch_labels: Optional[List[List[int]]] = None,
+        inputs_embeds: Tensor,
+        batch_inputs_embeds: List[Tensor],
+        batch_attention_mask: List[List[int]],
+        label_input_ids: Optional[List[int]] = None,
+        batch_label_input_ids: Optional[List[List[int]]] = None,
     ) -> tuple:
-        max_len = max(x.size(0) for x in batch_embeds)
-        padded_embeds = []
-        padded_masks = []
-        padded_labels = [] if batch_labels is not None else None
+        batch_inputs_embeds.append(inputs_embeds)
+        batch_attention_mask.append([1] * inputs_embeds.size(0))
+        if label_input_ids is not None and batch_label_input_ids is not None:
+            pad = inputs_embeds.size(0) - len(label_input_ids)
+            padded_labels = [IGNORE_INDEX] * pad + label_input_ids
+            batch_label_input_ids.append(padded_labels)
+        return batch_inputs_embeds, batch_attention_mask, batch_label_input_ids
 
-        for i, emb in enumerate(batch_embeds):
-            pad_len = max_len - emb.size(0)
-            # pad with pad_embeds
-            pad_block = self.pad_embeds.unsqueeze(0).repeat(pad_len, 1)
-            new_emb = torch.cat([pad_block, emb], dim=0)
-            padded_embeds.append(new_emb)
-            padded_masks.append([0] * pad_len + batch_masks[i])
-            if batch_labels is not None:
-                lbl = batch_labels[i]
-                padded_labels.append([IGNORE_INDEX] * pad_len + lbl)
-
-        inputs_embeds = torch.stack(padded_embeds, dim=0)
-        attention_mask = torch.tensor(padded_masks, device=self.device)
-        labels = torch.tensor(padded_labels, device=self.device) if padded_labels is not None else None
+    def _pad_embeds(
+        self,
+        pad_embeds: Tensor,
+        batch_inputs_embeds: List[Tensor],
+        batch_attention_mask: List[List[int]],
+        batch_label_input_ids: Optional[List[List[int]]] = None,
+    ) -> tuple:
+        max_length = max(embed.size(0) for embed in batch_inputs_embeds)
+        batch_size = len(batch_inputs_embeds)
+        for idx in range(batch_size):
+            pad_len = max_length - batch_inputs_embeds[idx].size(0)
+            if pad_len > 0:
+                # left-pad with pad_embeds
+                batch_inputs_embeds[idx] = torch.cat([
+                    pad_embeds.repeat(pad_len, 1),
+                    batch_inputs_embeds[idx]
+                ], dim=0)
+                batch_attention_mask[idx] = [0] * pad_len + batch_attention_mask[idx]
+                if batch_label_input_ids is not None:
+                    batch_label_input_ids[idx] = [IGNORE_INDEX] * pad_len + batch_label_input_ids[idx]
+        inputs_embeds = torch.stack(batch_inputs_embeds, dim=0)
+        attention_mask = torch.tensor(batch_attention_mask, dtype=torch.long).to(inputs_embeds.device)
+        labels = None
+        if batch_label_input_ids is not None:
+            labels = torch.tensor(batch_label_input_ids, dtype=torch.long).to(inputs_embeds.device)
         return inputs_embeds, attention_mask, labels
 
     def _get_embeds(
         self,
-        questions: List[str],
-        contexts: Optional[List[str]] = None,
+        question: List[str],
+        context: Optional[List[str]] = None,
         embedding: Optional[List[Tensor]] = None,
-        answers: Optional[List[str]] = None,
+        answer: Optional[List[str]] = None,
         modifier: Optional[Modifier] = None,
     ) -> tuple:
-        bs, q_enc, c_enc = self._encode_inputs(questions, contexts)
-        if modifier:
-            q_enc, c_enc, embedding = modifier(q_enc, c_enc, embedding, self.tokenizer)
+        batch_size, question_tok, context_tok, prefix_embeds, suffix_embeds, pad_embeds = \
+            self._encode_inputs(question, context)
 
-        batch_embeds = []
-        batch_masks = []
-        batch_labels = [] if answers is not None else None
+        if modifier is not None:
+            question_tok, context_tok, embedding = modifier(
+                question_tok, context_tok, embedding, self.tokenizer
+            )
 
-        # Tokenize answers if provided
-        lbl_enc = self.tokenizer(answers, add_special_tokens=False) if answers else None
+        batch_label_input_ids = None
+        if answer is not None:
+            labels = self.tokenizer(answer, add_special_tokens=False)
+            batch_label_input_ids = []
 
-        for i in range(bs):
-            ids = self._input_ids(i, c_enc, q_enc)
-            if answers:
-                lbl_ids = self._label_input_ids(i, lbl_enc)
+        batch_inputs_embeds, batch_attention_mask = [], []
+        if answer is not None:
+            batch_label_input_ids = []
+
+        for i in range(batch_size):
+            ids = self._input_ids(i, context_tok, question_tok)
+            lbl_ids = None
+            if answer is not None:
+                lbl_ids = self._label_input_ids(i, labels)
                 ids += lbl_ids
-            embeds = self._inputs_embeds(ids)
-            batch_embeds.append(embeds)
-            batch_masks.append([1] * embeds.size(0))
-            if answers:
-                batch_labels.append([IGNORE_INDEX] * (embeds.size(0) - len(lbl_ids)) + lbl_ids)
+            embeds = self._inputs_embeds(i, ids, prefix_embeds, suffix_embeds, embedding)
+            batch_inputs_embeds, batch_attention_mask, batch_label_input_ids = \
+                self._append_embeds(embeds, batch_inputs_embeds, batch_attention_mask, lbl_ids, batch_label_input_ids)
 
-        return self._pad_and_build_batch(batch_embeds, batch_masks, batch_labels)
+        return self._pad_embeds(pad_embeds, batch_inputs_embeds, batch_attention_mask, batch_label_input_ids)
 
     def forward(
         self,
-        questions: List[str],
-        answers: List[str],
-        contexts: Optional[List[str]] = None,
+        question: List[str],
+        answer: List[str],
+        context: Optional[List[str]] = None,
         embedding: Optional[List[Tensor]] = None,
     ) -> Tensor:
-        inputs_embeds, attention_mask, labels = self._get_embeds(
-            questions, contexts, embedding, answers
+        """Compute training loss for a batch of prompts and answers."""
+        inputs_embeds, attention_mask, label_ids = self._get_embeds(
+            question, context, embedding, answer
         )
         with self.autocast_context:
-            out = self.llm(
+            outputs = self.llm(
                 inputs_embeds=inputs_embeds,
                 attention_mask=attention_mask,
                 return_dict=True,
-                labels=labels,
+                labels=label_ids,
             )
-        return out.loss
+        return outputs.loss
 
     @torch.no_grad()
     def inference(
         self,
-        questions: List[str],
-        contexts: Optional[List[str]] = None,
+        question: List[str],
+        context: Optional[List[str]] = None,
         embedding: Optional[List[Tensor]] = None,
         max_tokens: Optional[int] = MAX_NEW_TOKENS,
     ) -> List[str]:
+        """Generate responses for a batch of prompts."""
         inputs_embeds, attention_mask, _ = self._get_embeds(
-            questions, contexts, embedding, None
+            question, context, embedding
         )
+
+        bos_token_id = self.tokenizer(BOS, add_special_tokens=False).input_ids[0]
         with self.autocast_context:
-            outputs = self.llm.generate(
+            generated = self.llm.generate(
                 inputs_embeds=inputs_embeds,
-                bos_token_id=self.bos_token_id,
+                bos_token_id=bos_token_id,
                 max_new_tokens=max_tokens,
                 attention_mask=attention_mask,
                 use_cache=True,
             )
-        return self.tokenizer.batch_decode(outputs, skip_special_tokens=True)
+        return self.tokenizer.batch_decode(generated, skip_special_tokens=True)
 
     def __repr__(self) -> str:
         return f"{self.__class__.__name__}({self.model_name})"

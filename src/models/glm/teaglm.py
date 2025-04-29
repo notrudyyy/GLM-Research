@@ -137,14 +137,14 @@ class TEA_GLM(BaseGLM):
         node_id = data.node_id if hasattr(data, "node_id") else None
         context = data.context if hasattr(data, "context") else None
         question = data.question
-        
+
         if graph_data is not None:
             # Encode the graph using the provided GNN.
             x = self.encode_graph(graph_data)
         else:
             # Encode the graph using the GNN from the data.
             x = self.encode_graph(data)
-        
+
         if node_id is not None:
             x = x[node_id]
         x = self.projector(x)
@@ -208,11 +208,26 @@ class TEA_GLM_LightningModule(pl.LightningModule):
         return loss
 
     def configure_optimizers(self):
-        # Only parameters with requires_grad=True will be optimized.
+        # Optimizer on trainable parameters
         optimizer = torch.optim.AdamW(
-            filter(lambda p: p.requires_grad, self.model.parameters()), lr=self.lr
+            filter(lambda p: p.requires_grad, self.model.parameters()),
+            lr=self.hparams.lr,
         )
-        return optimizer
+        # StepLR scheduler
+        scheduler = torch.optim.lr_scheduler.StepLR(
+            optimizer,
+            step_size=self.hparams.scheduler_step_size,
+            gamma=self.hparams.scheduler_gamma,
+        )
+        # Return both optimizer and scheduler
+        return {
+            "optimizer": optimizer,
+            "lr_scheduler": {
+                "scheduler": scheduler,
+                "interval": "epoch",  # call every epoch
+                "monitor": "val_loss",  # for ReduceLROnPlateau (not used here)
+            },
+        }
 
     def state_dict(self):
         # Don't save the llm//gnn, it is not being trained
