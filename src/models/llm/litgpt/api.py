@@ -118,8 +118,6 @@ class LLM(torch.nn.Module):
             attn_mask=attention_mask,
         )
         if target_ids is not None:
-            print("preds", torch.argmax(logits[..., -5:-1, :], -1))
-            print("gts", target_ids[..., -4:])
             if loss_fn is None:
                 loss_fn = chunked_cross_entropy
             loss = loss_fn(logits[..., :-1, :], target_ids[..., 1:])
