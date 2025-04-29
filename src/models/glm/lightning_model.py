@@ -94,9 +94,9 @@ class GenericModel(pl.LightningModule):
             )
             self.model.gnn.load_state_dict(state_dict, strict=False)
         self.model.EOS_TOKEN_ID = -100
-        if self.model.model_name == "microsoft/Phi-3.5-mini-instruct":
+        if self.llm.model_name == "microsoft/Phi-3.5-mini-instruct":
             end_token = "<|end|>"
-            end_token_id = self.model.tokenizer.encode(end_token, add_special_tokens=False)[0]
+            end_token_id = self.llm.tokenizer.encode(end_token, add_special_tokens=False)[0]
             self.model.EOS_TOKEN_ID = end_token_id
         self.model.LLM_EOS_TOKEN_ID = self.llm.tokenizer.eos_token_id
         self.model.word_embedding = self.llm.word_embedding
