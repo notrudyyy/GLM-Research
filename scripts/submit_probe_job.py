@@ -30,10 +30,10 @@ def render_sbatch_script(params, slurm_cfg):
         f"#SBATCH --gres=gpu:{slurm_cfg['gpu']}",
         f"#SBATCH --constraint={slurm_cfg['constraint']}",
         f"#SBATCH --partition={slurm_cfg['partition']}",
-        f"#SBATCH --mail-user={slurm_cfg['mail_user']}",
-        f"#SBATCH --mail-type={slurm_cfg['mail_type']}",
+        # f"#SBATCH --mail-user={slurm_cfg['mail_user']}",
+        # f"#SBATCH --mail-type={slurm_cfg['mail_type']}",
         f"#SBATCH --account={slurm_cfg['account']}",
-        f"#SBATCH --reservation={slurm_cfg['reservation']}",
+        # f"#SBATCH --reservation={slurm_cfg['reservation']}",
         "",
     ]
     # Load modules
@@ -41,6 +41,14 @@ def render_sbatch_script(params, slurm_cfg):
         lines.append(f"module load {m}")
     lines += [
         "",
+        "# Local libbz2 setup",
+        "if [ ! -f $HOME/local_libs/libbz2.so.1.0 ]; then",
+        "    mkdir -p $HOME/local_libs",
+        "    ln -s /lib64/libbz2.so.1 $HOME/local_libs/libbz2.so.1.0",
+        "fi",
+        "export LD_LIBRARY_PATH=$HOME/local_libs:$LD_LIBRARY_PATH",
+        "",
+        "source ~/glm/bin/activate",
         f"cd {params['run_dir']}",
         "",
         f"TRIALS=({' '.join(map(str, params['trials']))})",
@@ -48,7 +56,7 @@ def render_sbatch_script(params, slurm_cfg):
         "for trial in \"${TRIALS[@]}\"; do",
         "  for seed in \"${SEEDS[@]}\"; do",
         f'    echo "Probing: dataset={params["dataset"]}, llm={params["llm"]}, method={params["method"]}, trial=$trial, seed=$seed"',
-        "    python probing.py ",
+        "    python probing.py " + "\\",
         f"      --dataset {params['dataset']} " + "\\",
         f"      --method {params['method']} " + "\\",
         f"      --llm_model_name {params['llm']} " + "\\",
@@ -58,7 +66,7 @@ def render_sbatch_script(params, slurm_cfg):
         f"      --root {params['dataset_dir']} " + "\\",
         f"      --save_dir {params['model_dir']} " + "\\",
         f"      --wandb_project {params['wandb_project']} " + "\\",
-        f"    > {params['log_dir']}/probe_{params['dataset']}_{params['llm']}_{params['method']}_trial$trial_seed$seed.txt 2>&1",
+        f"    > {params['log_dir']}/probe_{params['dataset']}_{params['llm']}_{params['method']}_trial_$trial_seed_$seed.txt 2>&1",
         "  done",
         "done",
         f"echo 'Probing jobs for {params['job_name']} completed.'"
@@ -103,8 +111,6 @@ def main():
                     'wandb_project': cfg.get('wandb_project', 'probing-glms')
                 }
                 script = render_sbatch_script(params, slurm_cfg)
-                print(script)
-                exit(0)
                 submit_job(script)
 
 if __name__ == '__main__':
