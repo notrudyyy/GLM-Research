@@ -137,8 +137,6 @@ class GRetriever(BaseGLM):
             label_input_ids,
         ) = self.llm._get_embeds(data.question, con, xs, data.label)
 
-        print(label_input_ids[:, -4, :])
-
         with self.llm.autocast_context:
             outputs = self.llm_generator(
                 inputs_embeds=inputs_embeds,
@@ -146,10 +144,6 @@ class GRetriever(BaseGLM):
                 return_dict=True,
                 labels=label_input_ids,
             )
-
-        logits = outputs.logits[:, -5:-1, :]
-        predictions = torch.argmax(logits, dim=-1)
-        print(predictions)
 
         return outputs.loss
 
