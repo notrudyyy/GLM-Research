@@ -206,7 +206,7 @@ class GRetriever(BaseGLM):
             question, con, xs, modifier=modifier
         )
         with self.llm.autocast_context:
-            outputs = self.llm._in_house_generate(
+            outputs = self.generate(
                 inputs_embeds=inputs_embeds,
                 attention_mask=attention_mask,
                 max_length=max_out_tokens,
