@@ -1,7 +1,7 @@
 import warnings
 from contextlib import nullcontext
 from typing import Any, Dict, List, Optional
-
+from absl import logging
 import torch
 from torch import Tensor
 
@@ -25,6 +25,10 @@ PADDING_SIDE = 'left'
 # System prompt for chat template extraction
 SYSTEM_PROMPT = "You are a helpful assistant."
 
+
+EOS_TOKEN_MAPPING = {
+    "microsoft/Phi-3.5-mini-instruct": "<|end|>"
+}
 
 class LLM(torch.nn.Module):
     r"""A wrapper around a Large Language Model (LLM) from HuggingFace.
@@ -72,6 +76,13 @@ class LLM(torch.nn.Module):
         pad_id = self.tokenizer.pad_token_id
         pad_embed = self.word_embedding.weight[pad_id].unsqueeze(0).detach() # [1, hidden_size]
         self.register_buffer('pad_embeds', pad_embed)
+        
+        # set the model eos token
+        self.EOS_TOKEN_ID = self.tokenizer.eos_token_id
+        if self.model_name in EOS_TOKEN_MAPPING:
+            self.LLM_EOS_TOKEN_ID = self.tokenizer.encode(
+                EOS_TOKEN_MAPPING[self.model_name], add_special_tokens=False
+            )[0]
 
         # Device and mixed-precision context
         self.device = self.llm.device
@@ -268,6 +279,53 @@ class LLM(torch.nn.Module):
                 self._append_embeds(embeds, batch_inputs_embeds, batch_attention_mask, lbl_ids, batch_label_input_ids)
 
         return self._pad_embeds(pad_embeds, batch_inputs_embeds, batch_attention_mask, batch_label_input_ids)
+    
+    def _in_house_generate(self, inputs_embeds, attention_mask, max_length):
+        # Cache the embedding layer outside the loop.
+        embedding_layer = self.llm.get_input_embeddings()
+
+        # First forward pass with full input embeddings.
+        outputs = self.llm(
+            inputs_embeds=inputs_embeds,
+            attention_mask=attention_mask,
+            past_key_values=None,
+            use_cache=True,
+        )
+        past_key_values = outputs.past_key_values
+        next_token_logits = outputs.logits[:, -1, :]
+        next_token_id = next_token_logits.argmax(dim=-1, keepdim=True)
+
+        generated_tokens = [next_token_id]
+
+        # For subsequent iterations, only process the newly generated token.
+        current_token_embedding = embedding_layer(next_token_id)
+
+        # Loop from 1 to max tokens.
+        for _ in range(1, max_length):
+            outputs = self.llm(
+                inputs_embeds=current_token_embedding,
+                attention_mask=attention_mask,
+                past_key_values=past_key_values,
+                use_cache=True,
+            )
+            past_key_values = outputs.past_key_values
+            next_token_logits = outputs.logits[:, -1, :]
+            next_token_id = next_token_logits.argmax(dim=-1, keepdim=True)
+            
+            # check if the next token is the end of sequence token
+            if next_token_id.item() == self.EOS_TOKEN_ID or next_token_id.item() == self.LLM_EOS_TOKEN_ID:
+                break
+            generated_tokens.append(next_token_id)
+
+            # Get embedding for next token.
+            current_token_embedding = embedding_layer(next_token_id)
+
+        # Concatenate generated token ids.
+        generated_sequence = torch.cat(generated_tokens, dim=1)
+        
+        logging.debug(f"Number of generated tokens: {len(generated_tokens)}")
+        
+        return generated_sequence
 
     def forward(
         self,
