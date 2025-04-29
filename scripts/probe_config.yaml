@@ -1,0 +1,27 @@
+datasets: [cora, computers, photo, history, clegr-facts, clegr-reasoning]
+llms: [llama-3-8b, phi-3.5, phi-4]
+methods: [tea-glm, g-retriever, llm-only]
+seeds: [0, 42, 1918, 2004, 2024]
+trials: [0, 5]
+
+wandb_project: "glm_probe_final"
+
+slurm:
+  time: "72:00:00"
+  nodes: 1
+  ntasks_per_node: 1
+  cpus_per_task: 20
+  gpu: a100_80gb:1
+  constraint: a100_80gb
+  partition: dedicated
+  mail_user: akshit.sinha@students.iiit.ac.in
+  mail_type: BEGIN,END,FAIL
+  account: sds-rcnode-1
+  reservation: sds-rcnode-1
+  modules:
+    - cuda/12.2.2
+    - ninja/1.11.1
+    - gcc/11.4.0
+    - tmux/3.4
+    - openmpi/4.1.4
+    - python/3.11.4

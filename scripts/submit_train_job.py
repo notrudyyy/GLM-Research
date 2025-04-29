@@ -59,59 +59,57 @@ def render_sbatch_script(params, slurm_cfg):
         "source ~/glm/bin/activate",
         f"cd {params['run_dir']}",
         "",
-        f"SEEDS=({ ' '.join(map(str, params['seeds'])) })",
+        f"SEEDS=({' '.join(map(str, params['seeds']))})",
         "for seed in \"${SEEDS[@]}\"; do",
-        f"    echo 'Running: dataset={params['dataset']}, llm={params['llm']}, method={params['method']}, seed=$seed, batch_size={params['batch_size']}'",
+        # Use double quotes so $seed is expanded at run-time
+        f'    echo "Running: dataset={params["dataset"]}, '
+         f'llm={params["llm"]}, method={params["method"]}, '
+         f'seed=$seed, batch_size={params["batch_size"]}"'
     ]
 
     method_cfg = params['method_cfg']
-    # Echo-only methods
-    if 'echo' in method_cfg:
-        lines.append(f"    echo '{method_cfg['echo']}'")
-    else:
-        # Pretrain step
-        if method_cfg.get('pretrain', False):
-            lines.append(dedent(f"""
-                python pretrain.py \
-                    --llm_model_name \"{params['llm']}\" \
-                    --save_dir \"{params['model_dir']}\" \
-                    --root ~/datasets \
-                    --dataset \"{params['dataset']}\" \
-                    --method \"{params['method']}\" \
-                    --seed \"$seed\" \
-                > \"{params['log_dir']}/pretrain_{params['dataset']}_{params['llm']}_{params['method']}_$seed_{params['batch_size']}.txt\" 2>&1
-            """))
-        # Train step
-        if method_cfg.get('train', True):
-            lines.append(dedent(f"""
-                python training.py \
-                    --num_workers {slurm_cfg['cpus_per_task']} \
-                    --llm_model_name \"{params['llm']}\" \
-                    --save_dir \"{params['model_dir']}\" \
-                    --root ~/datasets \
-                    --dataset \"{params['dataset']}\" \
-                    --method \"{params['method']}\" \
-                    --seed \"$seed\" \
-                    --num_gpus 1 \
-                    --epochs {params.get('epochs', 10)} \
-                    --batch_size {params['batch_size']} \
-                    --wandb_project \"{params['train_wandb_project']}\" \
-                > \"{params['log_dir']}/train_{params['dataset']}_{params['llm']}_{params['method']}_$seed_{params['batch_size']}.txt\" 2>&1
-            """))
-        # Evaluate step
+    if method_cfg.get('pretrain', False):
         lines.append(dedent(f"""
-            python training.py \
-                --num_workers {slurm_cfg['cpus_per_task']} --evaluate \
+            python pretrain.py \
                 --llm_model_name \"{params['llm']}\" \
                 --save_dir \"{params['model_dir']}\" \
-                --root ~/datasets \
+                --root \"{params['dataset_dir']}\" \
+                --dataset \"{params['dataset']}\" \
+                --method \"{params['method']}\" \
+                --seed \"$seed\" \
+            > \"{params['log_dir']}/pretrain_{params['dataset']}_{params['llm']}_{params['method']}_$seed_{params['batch_size']}.txt\" 2>&1
+        """))
+    # Train step
+    if method_cfg.get('train', True):
+        lines.append(dedent(f"""
+            python training.py \
+                --num_workers {slurm_cfg['cpus_per_task']} \
+                --llm_model_name \"{params['llm']}\" \
+                --save_dir \"{params['model_dir']}\" \
+                --root \"{params['dataset_dir']}\" \
                 --dataset \"{params['dataset']}\" \
                 --method \"{params['method']}\" \
                 --seed \"$seed\" \
                 --num_gpus 1 \
-                --wandb_project \"{params['eval_wandb_project']}\" \
-            > \"{params['log_dir']}/evaluate_{params['dataset']}_{params['llm']}_{params['method']}_$seed_{params['batch_size']}.txt\" 2>&1
+                --epochs {params.get('epochs', 10)} \
+                --batch_size {params['batch_size']} \
+                --wandb_project \"{params['train_wandb_project']}\" \
+            > \"{params['log_dir']}/train_{params['dataset']}_{params['llm']}_{params['method']}_$seed_{params['batch_size']}.txt\" 2>&1
         """))
+    # Evaluate step
+    lines.append(dedent(f"""
+        python training.py \
+            --num_workers {slurm_cfg['cpus_per_task']} --evaluate \
+            --llm_model_name \"{params['llm']}\" \
+            --save_dir \"{params['model_dir']}\" \
+            --root \"{params['dataset_dir']}\" \
+            --dataset \"{params['dataset']}\" \
+            --method \"{params['method']}\" \
+            --seed \"$seed\" \
+            --num_gpus 1 \
+            --wandb_project \"{params['eval_wandb_project']}\" \
+        > \"{params['log_dir']}/evaluate_{params['dataset']}_{params['llm']}_{params['method']}_$seed_{params['batch_size']}.txt\" 2>&1
+    """))
 
     lines.append("done")
     lines.append(f"echo 'Job {params['job_name']} completed.'")
@@ -149,6 +147,7 @@ def main():
                     'batch_size': compute_batch_size(dataset, llm, batch_cfg),
                     'log_dir': os.path.expanduser(cfg.get('log_dir', '~/logs')),
                     'model_dir': os.path.expanduser(cfg.get('model_dir', f"/scratch/{os.getenv('USER')}/models")),
+                    'dataset_dir': os.path.expanduser(cfg.get('dataset_dir', f"/scratch/{os.getenv('USER')}/datasets")),
                     'method_cfg': cfg.get('method_config', {}).get(method, {}),
                     'epochs': cfg.get('epochs', 10),
                     'train_wandb_project': cfg.get('train_wandb_project', 'training_glms'),
@@ -157,9 +156,9 @@ def main():
                 }
                 os.makedirs(params['log_dir'], exist_ok=True)
                 os.makedirs(params['model_dir'], exist_ok=True)
-
                 script = render_sbatch_script(params, slurm)
                 submit_job(script)
+
 
 if __name__ == '__main__':
     main()

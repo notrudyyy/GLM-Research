@@ -32,7 +32,8 @@ flags.DEFINE_string("method", "tea-glm", "Method to use for training.")
 flags.DEFINE_string("root", "datasets", "Root directory for raw and processed data.")
 flags.DEFINE_string("dataset", "cora", "The dataset to use.")
 flags.DEFINE_integer("num_gpus", 1, "Number of GPUs for training.")
-flags.DEFINE_integer("seed", 0, "The random seed.")
+flags.DEFINE_integer("seed", 0, "The random seed for model & data split.")
+flags.DEFINE_integer("trial", 0, "Trial number for the linear probe run.")
 flags.DEFINE_integer("batch_size", 32, "Batch size for the training DataLoader.")
 flags.DEFINE_float("lr", 1e-3, "Learning rate for the optimizer.")
 flags.DEFINE_integer("epochs", 10, "Number of epochs for training with Lightning.")
@@ -67,6 +68,12 @@ flags.DEFINE_string("save_dir", "models", "Directory to save the model checkpoin
 flags.DEFINE_bool("evaluate", False, "Whether to only evaluate the model.")
 flags.DEFINE_integer("max_samples", -1, "Maximum number of samples to test on.")
 
+# scheduler and gradient clipping flags
+flags.DEFINE_integer("scheduler_step_size", 3, "Step size for StepLR scheduler.")
+flags.DEFINE_float("scheduler_gamma", 0.1, "Decay factor for StepLR scheduler.")
+flags.DEFINE_float("gradient_clip_val", 1.0, "Value for gradient clipping.")
+
+
 # wandb-related flags
 flags.DEFINE_bool("use_wandb", True, "Enable Weights & Biases logging.")
 flags.DEFINE_string("wandb_project", "probing-glms", "wandb project name.")
@@ -92,6 +99,8 @@ def load_model(dataset):
         model=model.model,
         lr=FLAGS.lr,
         graph_data=dataset.graph_data,
+        scheduler_step_size=FLAGS.scheduler_step_size,
+        scheduler_gamma=FLAGS.scheduler_gamma,
     )
 
     encoder = model.model.gnn
@@ -212,18 +221,24 @@ def evaluate(
         target_names=[k for k in sorted(class_map, key=lambda x: class_map[x])],
         output_dict=True,
     )
-    # log overall precision/recall/f1
     overall_metrics = report_dict["macro avg"]
     if wandb_logger:
-        wandb_logger.log_metrics({
-            "precision": overall_metrics.get("precision"),
-            "recall": overall_metrics.get("recall"),
-            "f1": overall_metrics.get("f1-score"),
-        })
+        wandb_logger.log_metrics(
+            {
+                "precision": overall_metrics.get("precision"),
+                "recall": overall_metrics.get("recall"),
+                "f1": overall_metrics.get("f1-score"),
+            }
+        )
 
-    absl_logging.info("Classification Report:\n%s", classification_report(
-        y_test.numpy(), preds.cpu().numpy(), target_names=[k for k in sorted(class_map, key=lambda x: class_map[x])]
-    ))
+    absl_logging.info(
+        "Classification Report:\n%s",
+        classification_report(
+            y_test.numpy(),
+            preds.cpu().numpy(),
+            target_names=[k for k in sorted(class_map, key=lambda x: class_map[x])],
+        ),
+    )
 
 
 # -----------------------------
@@ -235,17 +250,18 @@ def main(argv):  # pylint: disable=unused-argument
     # Initialize WandbLogger if enabled
     wandb_logger = None
     if FLAGS.use_wandb and FLAGS.wandb_mode != "disabled":
+        run_name = f"{FLAGS.method}_{FLAGS.llm_model_name}_{FLAGS.dataset}_seed_{FLAGS.seed}_trial_{FLAGS.trial}"
         wandb_logger = WandbLogger(
             project=FLAGS.wandb_project,
             entity=FLAGS.wandb_entity,
-            name=f"{FLAGS.method}_{FLAGS.llm_model_name}_{FLAGS.dataset}_seed_{FLAGS.seed}",
+            name=run_name,
             config=FLAGS.flag_values_dict(),
             log_model=True,
             save_dir=FLAGS.save_dir,
             mode=FLAGS.wandb_mode,
         )
 
-    # Reproducibility
+    # Reproducibility for model loading and data split
     set_seed(FLAGS.seed)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
@@ -258,13 +274,17 @@ def main(argv):  # pylint: disable=unused-argument
     # Features & labels
     X, y, class_map = build_feature_matrix(encoder, projector, dataset, device)
 
-
+    # Data split based on seed (fixed across trials)
     split = dataset.split(FLAGS.seed)
     train_idx, test_idx = split["train"], split["test"]
     X_train, y_train = X[train_idx], y[train_idx]
     X_test, y_test = X[test_idx], y[test_idx]
 
     absl_logging.info("Train size: %d, Test size: %d", len(X_train), len(X_test))
+
+    # Log trial info and reseed for trial-specific randomness
+    absl_logging.info("Running trial: %d", FLAGS.trial)
+    set_seed(FLAGS.seed + FLAGS.trial)
 
     # Train & evaluate
     probe = train_linear_probe(
@@ -276,7 +296,7 @@ def main(argv):  # pylint: disable=unused-argument
         wandb_logger,
     )
     evaluate(probe, X_test, y_test, class_map=class_map, wandb_logger=wandb_logger)
-    
+
 
 if __name__ == "__main__":
     app.run(main)
