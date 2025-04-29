@@ -1,0 +1,51 @@
+datasets: [cora, computers, photo, history, clegr-facts, clegr-reasoning]
+llms: [llama-3-8b, phi-3.5, phi-4]
+methods: [tea-glm, g-retriever, llm-only]
+seeds: [0, 42, 1918, 2004, 2024]
+epochs: 10
+
+train_wandb_project: "glm_train_final"
+eval_wandb_project: "glm_eval_final"
+
+batch_size:
+  default: 4
+  special_datasets:
+    clegr-facts: 64
+    clegr-reasoning: 64
+  llm_dataset_overrides:
+    phi-4:
+      computers: 2
+      photo: 2
+      history: 2
+      clegr-facts: 32
+      clegr-reasoning: 32
+
+method_config:
+  tea-glm:
+    pretrain: true
+    train: true
+  g-retriever:
+    pretrain: false
+    train: true
+  llm-only:
+    echo: llmonly
+
+slurm:
+  time: "72:00:00"
+  nodes: 1
+  ntasks_per_node: 1
+  cpus_per_task: 20
+  gpu: h200:1
+  constraint: h200
+  partition: dedicated
+  mail_user: akshit.sinha@students.iiit.ac.in
+  mail_type: BEGIN,END,FAIL
+  account: sds-rcnode-1
+  reservation: sds-rcnode-1
+  modules:
+    - cuda/12.2.2
+    - ninja/1.11.1
+    - gcc/11.4.0
+    - tmux/3.4
+    - openmpi/4.1.4
+    - python/3.11.4
