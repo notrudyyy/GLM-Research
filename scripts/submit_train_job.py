@@ -57,7 +57,7 @@ def render_sbatch_script(params, slurm_cfg):
         "export LD_LIBRARY_PATH=$HOME/local_libs:$LD_LIBRARY_PATH",
         "",
         "source ~/glm/bin/activate",
-        "cd ~/final_pipeline",
+        f"cd {params['run_dir']}",
         "",
         f"SEEDS=({ ' '.join(map(str, params['seeds'])) })",
         "for seed in \"${SEEDS[@]}\"; do",
@@ -153,6 +153,7 @@ def main():
                     'epochs': cfg.get('epochs', 10),
                     'train_wandb_project': cfg.get('train_wandb_project', 'training_glms'),
                     'eval_wandb_project': cfg.get('eval_wandb_project', 'evaluation_glms'),
+                    'run_dir': os.path.expanduser(cfg.get('run_dir', '~/main_pipeline')),
                 }
                 os.makedirs(params['log_dir'], exist_ok=True)
                 os.makedirs(params['model_dir'], exist_ok=True)
