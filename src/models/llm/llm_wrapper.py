@@ -70,7 +70,7 @@ class LLM(torch.nn.Module):
 
         # Create and register pad embeddings for left-padding
         pad_id = self.tokenizer.pad_token_id
-        pad_embed = self.word_embedding.weight[pad_id].unsqueeze(0)  # [1, hidden_size]
+        pad_embed = self.word_embedding.weight[pad_id].unsqueeze(0).detach() # [1, hidden_size]
         self.register_buffer('pad_embeds', pad_embed)
 
         # Device and mixed-precision context
@@ -122,14 +122,14 @@ class LLM(torch.nn.Module):
                         torch.tensor(suffix_tokens.input_ids, dtype=torch.long)
                               .to(self.word_embedding.weight.device)
                     )
-                return prefix_embeds, suffix_embeds
+                return prefix_embeds.detach(), suffix_embeds.detach()
         except Exception:
             # Fallback to empty templates
             prefix_embeds = self.word_embedding(
                 torch.tensor([], dtype=torch.long)
                       .to(self.word_embedding.weight.device)
             )
-            return prefix_embeds, None
+            return prefix_embeds.detach(), None
 
     def _encode_inputs(
         self,
