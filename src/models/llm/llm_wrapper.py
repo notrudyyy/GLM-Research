@@ -51,6 +51,8 @@ class LLM(torch.nn.Module):
 
         print(f"Setting up '{model_name}' with configuration: {kwargs}")
 
+        self.model_name = model_name
+
         # Initialize tokenizer
         self.tokenizer = AutoTokenizer.from_pretrained(
             model_name,
