@@ -66,6 +66,11 @@ flags.DEFINE_string("save_dir", "models", "Directory to save the model checkpoin
 flags.DEFINE_bool("evaluate", False, "Whether to only evaluate the model.")
 flags.DEFINE_integer("max_samples", -1, "Maximum number of samples to test on.")
 
+# scheduler and gradient clipping flags
+flags.DEFINE_integer("scheduler_step_size", 3, "Step size for StepLR scheduler.")
+flags.DEFINE_float("scheduler_gamma", 0.1, "Decay factor for StepLR scheduler.")
+flags.DEFINE_float("gradient_clip_val", 1.0, "Value for gradient clipping.")
+
 # wandb-related flags
 flags.DEFINE_bool("use_wandb", True, "Enable Weights & Biases logging.")
 flags.DEFINE_string("wandb_project", "training-glms", "wandb project name.")
@@ -224,6 +229,8 @@ def main(argv):
                 model=model.model,
                 lr=FLAGS.lr,
                 graph_data=dataset.graph_data,
+                scheduler_step_size=FLAGS.scheduler_step_size,
+                scheduler_gamma=FLAGS.scheduler_gamma,
             )
         except Exception as e:
             if FLAGS.method == "llm-only":

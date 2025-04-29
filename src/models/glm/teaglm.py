@@ -184,15 +184,25 @@ class TEA_GLM(BaseGLM):
 
 
 class TEA_GLM_LightningModule(pl.LightningModule):
-    def __init__(self, model, lr=1e-3, graph_data=None):
+    def __init__(
+        self,
+        model,
+        lr=1e-3,
+        scheduler_step_size=10,
+        scheduler_gamma=0.1,
+        graph_data=None,
+    ):
         super().__init__()
+        # Save hyperparameters for logging and checkpointing
+        self.save_hyperparameters(ignore=["model", "graph_data"])
         self.model = model
-        self.lr = lr
-        # Set to False because we only care about the projector
-        self.strict_loading = False
-        self.graph_data = graph_data
-        if graph_data is not None:
-            self.graph_data = graph_data.to(self.model.llm.device)
+        self.strict_loading = (
+            False  # Set to False because we only care about the projector
+        )
+        # Graph data moved to device if provided
+        self.graph_data = (
+            graph_data.to(self.model.llm.device) if graph_data is not None else None
+        )
 
     def forward(self, batch):
         return self.model(batch, self.graph_data)

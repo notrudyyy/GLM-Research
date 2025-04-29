@@ -177,7 +177,11 @@ def initialize_model(lr: float, graph_data=None) -> pl.LightningModule:
             param.requires_grad = False
 
     model = get_glm_lightning_module(method=FLAGS.method)(
-        model=glm, lr=lr, graph_data=graph_data
+        model=glm,
+        lr=lr,
+        graph_data=graph_data,
+        scheduler_step_size=FLAGS.scheduler_step_size,
+        scheduler_gamma=FLAGS.scheduler_gamma,
     )
     logging.info("Model initialized successfully.")
 

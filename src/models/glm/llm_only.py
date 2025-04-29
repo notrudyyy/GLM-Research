@@ -151,12 +151,25 @@ class LLMOnly(BaseGLM):
 
 
 class LLMOnlyLightningModule(pl.LightningModule):
-    def __init__(self, model, lr=1e-3, graph_data=None):
+    def __init__(
+        self,
+        model,
+        lr=1e-3,
+        scheduler_step_size=10,
+        scheduler_gamma=0.1,
+        graph_data=None,
+    ):
         super().__init__()
+        # Save hyperparameters for logging and checkpointing
+        self.save_hyperparameters(ignore=["model", "graph_data"])
         self.model = model
-        self.lr = lr
-        # Set to False because we only care about the projector
-        self.strict_loading = False
+        self.strict_loading = (
+            False  # Set to False because we only care about the projector
+        )
+        # Graph data moved to device if provided
+        self.graph_data = (
+            graph_data.to(self.model.llm.device) if graph_data is not None else None
+        )
 
     def forward(self, batch):
         return self.model(batch)
@@ -185,12 +198,12 @@ class LLMOnlyLightningModule(pl.LightningModule):
         )
         # Return both optimizer and scheduler
         return {
-            'optimizer': optimizer,
-            'lr_scheduler': {
-                'scheduler': scheduler,
-                'interval': 'epoch',  # call every epoch
-                'monitor': 'val_loss',  # for ReduceLROnPlateau (not used here)
-            }
+            "optimizer": optimizer,
+            "lr_scheduler": {
+                "scheduler": scheduler,
+                "interval": "epoch",  # call every epoch
+                "monitor": "val_loss",  # for ReduceLROnPlateau (not used here)
+            },
         }
 
     def state_dict(self):
