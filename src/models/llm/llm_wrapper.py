@@ -99,7 +99,7 @@ class LLM(torch.nn.Module):
             prefix_text = ""
             suffix_text = ""
             
-            prefix_tokens = self.tokenizer(prefix_text, add_special_tokens=True)
+            prefix_tokens = self.tokenizer(prefix_text, add_special_tokens=False)
             prefix_embeds = self.word_embedding(
                 torch.tensor(prefix_tokens.input_ids, dtype=torch.long).to(self.word_embedding.weight.device)
             )
@@ -136,7 +136,10 @@ class LLM(torch.nn.Module):
         label_input_ids = label.input_ids[i][:MAX_NEW_TOKENS]
         if suffix_ids:
             label_input_ids = suffix_ids + label_input_ids
-        label_input_ids += [self.tokenizer.eos_token_id]
+        if self.model_name == "microsoft/Phi-3.5-Mini-Instruct":
+            end_token = "<|end|>"
+            end_token_id = self.tokenizer.encode(end_token, add_special_tokens=False)[0]
+            label_input_ids += [end_token_id]
         return label_input_ids
 
     def _input_ids(

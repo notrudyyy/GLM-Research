@@ -35,6 +35,7 @@ from src.models.llm.litgpt.utils import (
     load_checkpoint,
     save_config,
 )
+from src.models.llm.litgpt.generate.base import sample
 
 def merge_into(
     src: Config,
@@ -117,6 +118,8 @@ class LLM(torch.nn.Module):
             attn_mask=attention_mask,
         )
         if target_ids is not None:
+            print("preds", torch.argmax(logits[..., -5:-1, :], -1))
+            print("gts", target_ids[..., -4:])
             if loss_fn is None:
                 loss_fn = chunked_cross_entropy
             loss = loss_fn(logits[..., :-1, :], target_ids[..., 1:])
@@ -508,6 +511,9 @@ class LLM(torch.nn.Module):
         max_new_tokens: torch.Tensor,
         EOS_TOKEN_ID: int,
         LLM_EOS_TOKEN_ID: int,
+        temperature: float = 1.0,
+        top_k: Optional[int] = None,
+        top_p: float = 1.0,
     ) -> torch.Tensor:
         if self.model is None:
             raise AttributeError(
@@ -549,24 +555,42 @@ class LLM(torch.nn.Module):
         else:
             input_pos_maxp1 = None
         
-        print(f"{input_pos.shape=}")
-        print(f"{inputs_embeds.shape=}")
-        
-        for current_idx in range(max_returned_tokens - prompt_length):
-            logits = self.model(
-                inputs_embeds=inputs_embeds,
-                input_pos=input_pos,
-                input_pos_maxp1=input_pos_maxp1,
-                append_ids=torch.cat(tokens, dim=1) if len(tokens) != 0 else None,
-            )
-            next_token_logits = logits[:, -1, :]
-            next_token_id = next_token_logits.argmax(dim=-1, keepdim=True)
-            tokens.append(next_token_id)
+        # generate the prefill token
+        logits = self.model(
+            inputs_embeds=inputs_embeds,
+            input_pos=input_pos,
+            input_pos_maxp1=input_pos_maxp1,
+        )
+        next_token_id = sample(
+            logits=logits,
+            temperature=temperature,
+            top_k=top_k,
+            top_p=top_p,
+        )
+        tokens.append(next_token_id)
+        input_pos = torch.tensor([prompt_length], device=device, dtype=torch.int64).unsqueeze(0)
+
+        for current_idx in range(1, max_returned_tokens - prompt_length):
             if next_token_id.item() == EOS_TOKEN_ID or next_token_id.item() == LLM_EOS_TOKEN_ID:
                 break
+            logits = self.model(
+                input_ids=next_token_id.view(1,-1),
+                input_pos=input_pos,
+                input_pos_maxp1=input_pos_maxp1,
+            )
+            next_token_id = sample(
+                logits=logits,
+                temperature=temperature,
+                top_k=top_k,
+                top_p=top_p,
+            )
+            tokens.append(next_token_id)
+            input_pos.add_(1)
+            if input_pos_maxp1 is not None:
+                input_pos_maxp1.add_(1)
 
         # Concatenate generated token ids.
-        generated_sequence = torch.cat(tokens, dim=1)
+        generated_sequence = torch.cat(tokens).unsqueeze(0)
         
         return generated_sequence
 
