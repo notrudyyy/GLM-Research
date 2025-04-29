@@ -41,23 +41,17 @@ class LLM(torch.nn.Module):
             self.llm.reset_parameters()
 
     def _initialize_template_parts(self):
-        prefix_embeds, suffix_embeds, suffix_ids = self._extract_template_parts()
+        prefix_embeds, suffix_embeds = self._extract_template_parts()
         
         # Store these as buffers so they move with the model
         if hasattr(self, 'prefix_embeds'):
             self.prefix_embeds.copy_(prefix_embeds)
             if suffix_embeds is not None:
                 self.suffix_embeds.copy_(suffix_embeds)
-            if suffix_ids is not None:
-                self.suffix_ids = suffix_ids
         else:
             self.register_buffer('prefix_embeds', prefix_embeds)
             if suffix_embeds is not None:
                 self.register_buffer('suffix_embeds', suffix_embeds)
-            if suffix_ids is not None:
-                self.suffix_ids = suffix_ids
-            else:
-                self.suffix_ids = []
 
     def _extract_template_parts(self) -> tuple:
         try:
@@ -93,7 +87,7 @@ class LLM(torch.nn.Module):
                         torch.tensor(suffix_ids, dtype=torch.long).to(self.word_embedding.weight.device)
                     )
                 
-                return prefix_embeds, suffix_embeds, suffix_ids
+                return prefix_embeds, suffix_embeds
                 
         except Exception as e:
             prefix_text = ""
@@ -113,7 +107,7 @@ class LLM(torch.nn.Module):
                     torch.tensor(suffix_ids, dtype=torch.long).to(self.word_embedding.weight.device)
                 )
             
-            return prefix_embeds, suffix_embeds, suffix_ids
+            return prefix_embeds, suffix_embeds
 
     def _encode_inputs(
         self,
@@ -125,17 +119,14 @@ class LLM(torch.nn.Module):
         if context is not None:
             context = self.tokenizer(context, add_special_tokens=False)
 
-        return batch_size, questions, context, self.prefix_embeds, self.suffix_embeds, self.suffix_ids, self.pad_embeds
+        return batch_size, questions, context, self.prefix_embeds, self.suffix_embeds, self.pad_embeds
 
     def _label_input_ids(
         self,
         i: int,
         label: BatchEncoding,
-        suffix_ids: List[int] = None,
     ) -> List[int]:
         label_input_ids = label.input_ids[i][:MAX_NEW_TOKENS]
-        if suffix_ids:
-            label_input_ids = suffix_ids + label_input_ids
         if self.model_name == "microsoft/Phi-3.5-Mini-Instruct":
             end_token = "<|end|>"
             end_token_id = self.tokenizer.encode(end_token, add_special_tokens=False)[0]
@@ -224,7 +215,7 @@ class LLM(torch.nn.Module):
         answer: Optional[List[str]] = None,
         modifier: Optional[Modifier] = None,
     ) -> tuple:
-        (batch_size, question, context, prefix_embeds, suffix_embeds, suffix_ids,
+        (batch_size, question, context, prefix_embeds, suffix_embeds,
          pad_embeds) = self._encode_inputs(question, context)
         
         # Apply the modifier
@@ -241,7 +232,7 @@ class LLM(torch.nn.Module):
         for i in range(batch_size):
             input_ids = self._input_ids(i, context, question)
             if answer is not None:
-                label_input_ids = self._label_input_ids(i, label, suffix_ids)
+                label_input_ids = self._label_input_ids(i, label)
                 input_ids += label_input_ids
             else:
                 label_input_ids = None
