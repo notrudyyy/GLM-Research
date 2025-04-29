@@ -561,7 +561,7 @@ class LLM(torch.nn.Module):
         )
         next_token_id = sample(
             logits=logits,
-            temperature=temperature,
+            temperature=0.0,
             top_k=top_k,
             top_p=top_p,
         )
@@ -580,7 +580,7 @@ class LLM(torch.nn.Module):
             )
             next_token_id = sample(
                 logits=logits,
-                temperature=temperature,
+                temperature=0.0,
                 top_k=top_k,
                 top_p=top_p,
             )
