@@ -16,10 +16,8 @@ slurm:
   gpu: a100:1
   constraint: a100_80gb
   partition: gpu
-  # mail_user: akshit.sinha@students.iiit.ac.in
-  # mail_type: BEGIN,END,FAIL
   account: sds-rcnode-1
-  # reservation: sds-rcnode-1
+  reservation: sds-rcnode-1
   modules:
     - cuda/12.2.2
     - ninja/1.11.1
