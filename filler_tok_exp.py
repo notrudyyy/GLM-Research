@@ -71,6 +71,12 @@ flags.DEFINE_float(
 )
 flags.DEFINE_integer("max_samples", -1, "Maximum number of samples to evaluate.")
 
+# scheduler and gradient clipping flags
+flags.DEFINE_integer("scheduler_step_size", 3, "Step size for StepLR scheduler.")
+flags.DEFINE_float("scheduler_gamma", 0.1, "Decay factor for StepLR scheduler.")
+flags.DEFINE_float("gradient_clip_val", 1.0, "Value for gradient clipping.")
+
+
 # wandb-related flags
 flags.DEFINE_bool("use_wandb", True, "Enable Weights & Biases logging.")
 flags.DEFINE_string("wandb_project", "filler-tok-exp", "wandb project name.")
@@ -188,6 +194,8 @@ def main(argv):
         f"{FLAGS.save_dir}/{FLAGS.method}/projector_{FLAGS.llm_model_name}_{FLAGS.dataset}_seed_{FLAGS.seed}.ckpt",
         model=model.model,
         lr=FLAGS.lr,
+        scheduler_step_size=FLAGS.scheduler_step_size,
+        scheduler_gamma=FLAGS.scheduler_gamma,
     )
 
     evaluator = get_evaluator(FLAGS.dataset)
