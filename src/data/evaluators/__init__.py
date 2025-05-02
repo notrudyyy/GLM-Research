@@ -7,10 +7,12 @@ from .computers_evaluator import ComputersEvaluator
 from .history_evaluator import HistoryEvaluator
 from .photo_evaluator import PhotoEvaluator
 from .web_qsp_evaluator import WebQSPEvaluator
+from .arxiv_evaluator import ArxivEvaluator
 
 def get_evaluator(dataset_name: str) -> DatasetEvaluator:
     mapper = {
         "cora": CoraEvaluator,
+        "arxiv": ArxivEvaluator,
         "pubmed": PubMedEvaluator,
         "expla_graphs": ExplaGraphsEvaluator,
         "clegr-facts": CLEGREvaluator,

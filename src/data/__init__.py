@@ -14,6 +14,7 @@ from .clegr import (
 )
 from .history import HistoryDataset
 from .photo import PhotoDataset
+from .arxiv import ArxivDataset
 
 from .collators import NodeDataLoaderCollator
 
@@ -21,6 +22,7 @@ from .collators import NodeDataLoaderCollator
 def get_dataset(dataset_name: str):
     mapper = {
         "cora": CoraDataset,
+        "arxiv": ArxivDataset,
         "pubmed": PubMedDataset,
         "expla_graphs": ExplaGraphsDataset,
         "cwq": ComplexWebQuestionsDataset,

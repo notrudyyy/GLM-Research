@@ -10,13 +10,25 @@
         "task_level": "node_classification",
         "glm": "g-retriever"
     },
+    "arxiv": {
+        "in_channels": 128,
+        "hidden_channels": 1024,
+        "out_channels": 1024,
+        "n_layers": 3,
+        "num_proj_hidden": 1024,
+        "dropout": 0.5,
+        "gnn_type": "sage",
+        "task_level": "node_classification",
+        "glm": "g-retriever"
+    },
     "pubmed": {
         "num_layers": 3,
         "input_dim": 500,
         "hidden_dim": 1024,
         "output_dim": 1024,
         "num_heads": 4,
-        "task_level": "node_classification"
+        "task_level": "node_classification",
+        "glm": "g-retriever"
     },
     "clegr-facts": {
         "in_channels": 768,
