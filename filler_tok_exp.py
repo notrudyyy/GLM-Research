@@ -194,6 +194,7 @@ def main(argv):
         f"{FLAGS.save_dir}/{FLAGS.method}/projector_{FLAGS.llm_model_name}_{FLAGS.dataset}_seed_{FLAGS.seed}.ckpt",
         model=model.model,
         lr=FLAGS.lr,
+        graph_data=dataset.graph_data,
         scheduler_step_size=FLAGS.scheduler_step_size,
         scheduler_gamma=FLAGS.scheduler_gamma,
     )

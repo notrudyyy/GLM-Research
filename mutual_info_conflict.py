@@ -51,9 +51,7 @@ flags.DEFINE_string(
 flags.DEFINE_integer("gnn_hidden_channels", 64, "Number of hidden channels in the GNN.")
 flags.DEFINE_integer("gnn_num_layers", 2, "Number of layers in the GNN.")
 flags.DEFINE_integer("n_gnn_toks", 10, "Number of GNN tokens to pass to the LLM.")
-flags.DEFINE_string(
-    "llm_model_name", "phi-3.5", "Name of the LLM model to use."
-)
+flags.DEFINE_string("llm_model_name", "phi-3.5", "Name of the LLM model to use.")
 flags.DEFINE_string(
     "llm_params_file",
     "src/llm_params.json",
@@ -65,9 +63,13 @@ flags.DEFINE_string(
 flags.DEFINE_string("save_dir", "models", "Directory to save the model checkpoints")
 
 flags.DEFINE_integer(
-    "samples_per_class", 35, "Number of samples per class for confusion."
+    "samples_per_class", 50, "Number of samples per class for confusion."
 )
 
+# scheduler and gradient clipping flags
+flags.DEFINE_integer("scheduler_step_size", 3, "Step size for StepLR scheduler.")
+flags.DEFINE_float("scheduler_gamma", 0.1, "Decay factor for StepLR scheduler.")
+flags.DEFINE_float("gradient_clip_val", 1.0, "Value for gradient clipping.")
 
 flags.DEFINE_bool("use_wandb", True, "Whether to use Weights & Biases logging.")
 flags.DEFINE_string("wandb_project", "graph-context-following", "W&B project name.")
@@ -80,14 +82,18 @@ flags.DEFINE_integer("trial", 0, "Trial number for the experiment.")
 class ConfusedDataset:
     def __init__(self, dataset, samples_per_class=35):
         self.dataset = dataset
-        self.samples_per_class = samples_per_class
-
         self.class_datasets = self._split_by_class()
+
         self._print_class_stats()
+        self.samples_per_class = min(samples_per_class, self._min_support())
 
         self.datalist = []
         self._confuse_all_class_pairs()
         print(f"Confused dataset size: {len(self.datalist)}")
+
+    def _min_support(self):
+        # return the minimum number of samples in any class
+        return min(len(data) for data in self.class_datasets.values())
 
     def _split_by_class(self):
         class_data = {}
@@ -141,7 +147,11 @@ class ConfusedDataset:
 
 # ----------- Inference ----------------
 def run_inference(
-    model: BaseGLM, test_loader, evaluator: DatasetEvaluator, num_samples: int = 5, graph_data=None
+    model: BaseGLM,
+    test_loader,
+    evaluator: DatasetEvaluator,
+    num_samples: int = 5,
+    graph_data=None,
 ):
     model.eval()
     graph_data = graph_data.to(model.llm.device) if graph_data else None
@@ -152,7 +162,9 @@ def run_inference(
     with torch.no_grad():
         for batch in tqdm(test_loader):
             batch = batch.to(model.llm.device)
-            out_seq = model.inference(batch, max_out_tokens=max_tok_len, graph_data=graph_data)
+            out_seq = model.inference(
+                batch, max_out_tokens=max_tok_len, graph_data=graph_data
+            )
 
             results.append(
                 {
@@ -216,22 +228,27 @@ def main(argv):
         num_workers=0,
     )
 
-    model = initialize_model(FLAGS.lr)
+    model = initialize_model(FLAGS.lr, dataset.graph_data)
 
     model = get_glm_lightning_module(FLAGS.method).load_from_checkpoint(
         f"{FLAGS.save_dir}/{FLAGS.method}/projector_{FLAGS.llm_model_name}_{FLAGS.dataset}_seed_{FLAGS.seed}.ckpt",
         model=model.model,
         lr=FLAGS.lr,
+        graph_data=dataset.graph_data,
+        scheduler_step_size=FLAGS.scheduler_step_size,
+        scheduler_gamma=FLAGS.scheduler_gamma,
     )
 
     evaluator = get_evaluator(FLAGS.dataset)
-    metrics = run_inference(model.model, dataloader, evaluator, graph_data=dataset.graph_data)
+    metrics = run_inference(
+        model.model, dataloader, evaluator, graph_data=dataset.graph_data
+    )
 
     # Finish wandb run if initialized
     if FLAGS.use_wandb and FLAGS.wandb_mode != "disabled":
         # log
         wandb_logger.log_metrics(metrics)
-        
+
         wandb.finish()
 
 

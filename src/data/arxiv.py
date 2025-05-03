@@ -90,7 +90,7 @@ class ArxivDataset(BaseDataset):
 
         label_category_dict = dict(zip(label_to_category['label idx'], label_to_category['formatted_category']))
 
-        QUESTION = f"Answer the following question: Which subcategory does this paper belong to? Please only output the most likely answer from the following subcategories and nothing else: {", ".join(list(label_category_dict.values()))}.\nAnswer: "
+        QUESTION = f"Answer the following question: Which subcategory does this paper belong to? Please only output the most likely answer from the following subcategories and nothing else: {', '.join(list(label_category_dict.values()))}.\nAnswer: "
         
         data_list = []
         for nodeid in range(graph.num_nodes):
