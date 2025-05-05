@@ -24,6 +24,9 @@ from src.utils import (
     initialize_model,
 )
 
+# LoRA imports
+from peft import PeftModel
+
 # Define command-line flags
 FLAGS = flags.FLAGS
 
@@ -121,12 +124,20 @@ def train_with_lightning(
     trainer.fit(model=model, train_dataloaders=train_loader, val_dataloaders=val_loader)
     logging.info("Training with Lightning completed.")
 
+    # Save LoRA adapters if used
+    if getattr(model.model, 'use_lora', False):
+        lora_dir = os.path.join(
+            FLAGS.save_dir,
+            FLAGS.method,
+            f"lora_{FLAGS.llm_model_name}_{FLAGS.dataset}_seed_{FLAGS.seed}"
+        )
+        model.model.llm_generator.save_pretrained(lora_dir)
+        logging.info("Saved LoRA adapters to %s", lora_dir)
+
 
 def evaluate(model: BaseGLM, loader, evaluator: DatasetEvaluator, graph_data=None):
     model.eval()
     graph_data = graph_data.to(model.llm.device) if graph_data else None
-    # preds = []
-    # gts = []
     max_tok_len = evaluator.max_class_toklen(model.llm.tokenizer)
 
     num_samples = (
@@ -138,8 +149,6 @@ def evaluate(model: BaseGLM, loader, evaluator: DatasetEvaluator, graph_data=Non
 
     with torch.no_grad():
         for i, data in tqdm(enumerate(loader), desc="Evaluating", total=num_samples):
-
-            # break if max_samples is reached
             if i >= num_samples:
                 break
 
@@ -150,20 +159,17 @@ def evaluate(model: BaseGLM, loader, evaluator: DatasetEvaluator, graph_data=Non
             evaluator(data, out_seq)
 
     metrics = evaluator.compute_metrics()
-
     evaluator.log_raw()
-
     return metrics
 
 
 def main(argv):
-    """Main function to run the training process."""
     torch.multiprocessing.set_start_method("fork", force=True)
     if FLAGS.num_gpus > 1:
         local_rank = int(os.environ.get("LOCAL_RANK", 0))
         torch.cuda.set_device(f"cuda:{local_rank}")
 
-    del argv  # Unused.
+    del argv
 
     # Set logging level
     numeric_level = getattr(logging, FLAGS.logging_level.upper(), None)
@@ -213,18 +219,24 @@ def main(argv):
     )
 
     # Initialize model
-    model = initialize_model(FLAGS.lr, graph_data=dataset.graph_data)
+    # Pass use_lora flag into initializer if supported
+    model = initialize_model(
+        FLAGS.lr,
+        graph_data=dataset.graph_data,
+        use_lora=FLAGS.use_lora,
+    )
 
-    # Train
+    # Train or evaluate
     if not FLAGS.evaluate and FLAGS.method != "llm-only":
         if FLAGS.use_lightning:
             train_with_lightning(
                 model, train_loader, val_loader, FLAGS.epochs, wandb_logger
             )
     else:
-        # Load best checkpoint for evaluation
+        # Load best checkpoint
         try:
-            model = get_glm_lightning_module(FLAGS.method).load_from_checkpoint(
+            lm_module_cls = get_glm_lightning_module(FLAGS.method)
+            lm_module = lm_module_cls.load_from_checkpoint(
                 f"{FLAGS.save_dir}/{FLAGS.method}/projector_{FLAGS.llm_model_name}_{FLAGS.dataset}_seed_{FLAGS.seed}.ckpt",
                 model=model.model,
                 lr=FLAGS.lr,
@@ -232,6 +244,18 @@ def main(argv):
                 scheduler_step_size=FLAGS.scheduler_step_size,
                 scheduler_gamma=FLAGS.scheduler_gamma,
             )
+            # Load LoRA adapters if used
+            if FLAGS.use_lora:
+                lora_dir = os.path.join(
+                    FLAGS.save_dir,
+                    FLAGS.method,
+                    f"lora_{FLAGS.llm_model_name}_{FLAGS.dataset}_seed_{FLAGS.seed}"
+                )
+                lm_module.model.llm_generator = PeftModel.from_pretrained(
+                    lm_module.model.llm_generator, lora_dir
+                )
+                logging.info("Loaded LoRA adapters from %s", lora_dir)
+            model = lm_module
         except Exception as e:
             if FLAGS.method == "llm-only":
                 logging.info("Loading LLM only model. No checkpoint found.")
@@ -245,11 +269,11 @@ def main(argv):
             model.model, test_loader, evaluator, graph_data=dataset.graph_data
         )
 
-        # metrics is a dict, log it with absl
+        # Log final metrics
         for key, value in metrics.items():
             logging.info(f"{key}: {value}")
 
-    # Log final metric and finish wandb run
+    # Finish wandb run
     if wandb_logger is not None:
         if FLAGS.evaluate or FLAGS.method == "llm-only":
             wandb_logger.log_metrics(metrics)

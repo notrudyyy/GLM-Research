@@ -128,7 +128,7 @@ def create_dataloaders(
 ############ MODEL UTILITIES ###########
 
 
-def initialize_model(lr: float, graph_data=None) -> pl.LightningModule:
+def initialize_model(lr: float, graph_data=None, use_lora=False) -> pl.LightningModule:
     """Initializes the model and Lightning module.
 
     Args:
@@ -167,6 +167,7 @@ def initialize_model(lr: float, graph_data=None) -> pl.LightningModule:
         projector_out_channels=llm.llm.config.hidden_size,
         n_gnn_toks=FLAGS.n_gnn_toks,
         pretrain_path=f"{FLAGS.save_dir}/{FLAGS.method}/pretrain_{FLAGS.dataset}_seed_{FLAGS.seed}",
+        use_lora=use_lora
     )
 
     # Freeze LLM parameters.
