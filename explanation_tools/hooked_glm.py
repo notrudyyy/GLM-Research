@@ -51,6 +51,12 @@ class Phi3Adapter(LLMAdapter):
 
     def get_input_embeddings(self) -> Any:
         return self.llm_model.get_input_embeddings()
+    
+    def get_final_layer_norm(self) -> Any:
+        if hasattr(self.llm_model, "norm"):
+            return self.llm_model.norm
+        return None
+        
 
 
 class LLaMAAdapter(LLMAdapter):

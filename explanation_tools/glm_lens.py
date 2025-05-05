@@ -60,7 +60,6 @@ def compute_decoded_logit_lens(hook_outputs: dict, adapter, tokenizer, target_to
 
     return decoded_dict
 
-
 def compute_decoded_prob_lens(hook_outputs: dict, adapter, tokenizer, target_token_ids=None) -> dict:
     """
     For each transformer layer, this function applies final layer normalization
@@ -74,26 +73,27 @@ def compute_decoded_prob_lens(hook_outputs: dict, adapter, tokenizer, target_tok
 
     final_ln = adapter.get_final_layer_norm() if hasattr(adapter, "get_final_layer_norm") else None
 
-    lm_weight = lm_head.weight.detach()#.cpu()  # (vocab_size, hidden_dim)
-    lm_bias = lm_head.bias.detach() if lm_head.bias is not None else None#.cpu() if lm_head.bias is not None else None
+    # Move weights and bias to CUDA once
+    lm_weight = lm_head.weight.detach().to('cuda')
+    lm_bias = lm_head.bias.detach().to('cuda') if lm_head.bias is not None else None
+    if final_ln is not None:
+        final_ln = final_ln.to('cuda')
 
     decoded_dict = {}
     layer_keys = sorted([k for k in hook_outputs.keys() if k.startswith("layer_")],
                         key=lambda x: int(x.split("_")[1]))
+
     for key in layer_keys:
         hidden_states = hook_outputs[key]
         if isinstance(hidden_states, tuple):
             hidden_states = hidden_states[0]
-        
+
+        hidden_states = hidden_states.to('cuda')
         if final_ln is not None:
             hidden_states = final_ln(hidden_states)
-        hidden_states = hidden_states.to('cuda')
-
-        lm_weight = lm_weight.to('cuda')
 
         logits = torch.matmul(hidden_states, lm_weight.T)
         if lm_bias is not None:
-            lm_bias = lm_bias.to('cuda')
             logits += lm_bias
 
         probs = torch.nn.functional.softmax(logits, dim=-1)
@@ -110,6 +110,7 @@ def compute_decoded_prob_lens(hook_outputs: dict, adapter, tokenizer, target_tok
         decoded_dict[key] = layer_result
 
     return decoded_dict
+
 
 
 def save_decoded_logit_lens_json(decoded_dict: dict, output_path: str) -> None:
