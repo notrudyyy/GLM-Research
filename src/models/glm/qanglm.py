@@ -131,7 +131,7 @@ class QANGLM(BaseGLM):
             con.append(temp)
         return con
 
-class GRetrieverLightningModule(pl.LightningModule):
+class QANGLMLightningModule(pl.LightningModule):
     def __init__(
         self,
         model,
