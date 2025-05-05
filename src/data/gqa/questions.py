@@ -123,7 +123,7 @@ class QuestionForm:
         self.answer_valid = answer_valid
         self.group = group
         self.subgroup = subgroup if subgroup else "Fact"
-        
+
     def __repr__(self):
         return f"QuestionForm({self.type_string}: '{self.english_explain()}')"
 
@@ -461,7 +461,7 @@ question_forms.extend(
         QuestionForm(
             [Station, Station],
             "How many stations are between {} and {}?" + COUNT_SUFFIX,
-            lambda n1, n2: Subtract(Count(ShortestPath(n1, n2, [])), 2),
+            lambda n1, n2:  Max(Subtract(Count(ShortestPath(n1, n2, [])), 2),0),
             "StationShortestCount",
             group=GROUP_REASONING_BASED,
             subgroup="PathReasoning",
@@ -470,13 +470,16 @@ question_forms.extend(
             [Station, Station, Cleanliness],
             "How many stations are on the shortest path between {} and {} avoiding {} stations?"
             + COUNT_SUFFIX,
-            lambda n1, n2, c: Subtract(
-                Count(
-                    ShortestPathOnlyUsing(
-                        n1, n2, Without(AllNodes(), "cleanliness", c), []
-                    )
+            lambda n1, n2, c: Max(
+                Subtract(
+                    Count(
+                        ShortestPathOnlyUsing(
+                            n1, n2, Without(AllNodes(), "cleanliness", c), []
+                        )
+                    ),
+                    2,
                 ),
-                2,
+                0,
             ),
             "StationShortestAvoidingCount",
             group=GROUP_REASONING_BASED,
