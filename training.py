@@ -69,6 +69,12 @@ flags.DEFINE_string("save_dir", "models", "Directory to save the model checkpoin
 flags.DEFINE_bool("evaluate", False, "Whether to only evaluate the model.")
 flags.DEFINE_integer("max_samples", -1, "Maximum number of samples to test on.")
 
+flags.DEFINE_bool(
+    "use_lora",
+    False,
+    "Whether to use LoRA for training the LLM. Requires peft library.",
+)
+
 # scheduler and gradient clipping flags
 flags.DEFINE_integer("scheduler_step_size", 3, "Step size for StepLR scheduler.")
 flags.DEFINE_float("scheduler_gamma", 0.1, "Decay factor for StepLR scheduler.")
