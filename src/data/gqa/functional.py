@@ -853,3 +853,13 @@ class Round(FunctionalOperator):
                  return round(float(a)) # Attempt to convert and round
          except (ValueError, TypeError) as e:
               raise TypeError(f"Cannot Round value {a} ({type(a)}): {e}")
+          
+class Max(FunctionalOperator):
+    def op(self, graph: GraphSpec, a, b):
+        if not (isinstance(a, (int, float)) and isinstance(b, (int, float))):
+            # Allow max with list length
+            if isinstance(a, list): a = len(a)
+            if isinstance(b, list): b = len(b)
+            if not (isinstance(a, (int, float)) and isinstance(b, (int, float))):
+                raise TypeError(f"Max requires numerical arguments, got {type(a)}, {type(b)}")
+        return max(a, b)

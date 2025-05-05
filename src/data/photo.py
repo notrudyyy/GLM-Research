@@ -9,51 +9,8 @@ from torch_geometric.data.dataset import Dataset
 
 from torch_geometric.data import Data
 from torch_geometric.datasets import Amazon
-from tqdm import tqdm
 
 from src.data.base import BaseDataset
-
-from torch_geometric.utils import k_hop_subgraph
-
-def stratified_subsample(data, samples_per_class=50, num_hops=3):
-    y = data.y
-    print(y)
-    classes = y.unique()
-    sampled_nodes = []
-
-    for cls in tqdm(classes, desc="Stratified Sampling"):
-        cls_nodes = (y == cls).nonzero(as_tuple=True)[0]
-        
-        # seed the random number generator for reproducibility
-        torch.manual_seed(42)
-        
-        perm = torch.randperm(cls_nodes.size(0))[:samples_per_class]
-        sampled_nodes.extend(cls_nodes[perm].tolist())
-
-    # Merge k-hop neighborhoods of sampled nodes
-    subset, edge_index, _, mask = k_hop_subgraph(
-        node_idx=torch.tensor(sampled_nodes),
-        num_hops=num_hops,
-        edge_index=data.edge_index,
-        relabel_nodes=True,
-    )
-    
-    print(f"Subset size: {subset.size()}")
-    print(f"Edge index size: {edge_index.size()}")
-
-    # Now build a new Data object manually
-    new_data = Data()
-    for key in data.keys():
-        item = data[key]
-        if torch.is_tensor(item) and item.size(0) == data.num_nodes:
-            new_data[key] = item[subset]
-        else:
-            new_data[key] = item
-
-    new_data.edge_index = edge_index
-    
-    return new_data
-
 
 class PhotoDataset(BaseDataset):
     def __init__(

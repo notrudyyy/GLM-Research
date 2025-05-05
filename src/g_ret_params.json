@@ -134,6 +134,17 @@
         "gnn_type": "sage",
         "task_level": "node_classification",
         "glm": "g-retriever"
+    },
+    "web-qsp": {
+        "in_channels": 1024,
+        "hidden_channels": 1024,
+        "out_channels": 1024,
+        "n_layers": 3,
+        "num_proj_hidden": 1024,
+        "dropout": 0.5,
+        "gnn_type": "sage",
+        "task_level": "node_classification",
+        "glm": "g-retriever"
     }
     
 }
