@@ -15,6 +15,7 @@ from tqdm import tqdm
 
 # Import WandbLogger for logging
 from pytorch_lightning.loggers import WandbLogger
+import wandb
 
 # Import Optuna for hyperparameter optimization
 import optuna
@@ -32,7 +33,8 @@ from src.models import GraphSAGE
 FLAGS = flags.FLAGS
 
 flags.DEFINE_string("method", "tea-glm", "Method to use for training.")
-flags.DEFINE_string("root", "datasets", "Root directory for raw and processed data.")
+# flags.DEFINE_string("root", "datasets", "Root directory for raw and processed data.")
+flags.DEFINE_string("root", os.path.expandvars("/home/$USER/multimodal_explainability/datasets"), "Root directory for datasets.")
 flags.DEFINE_string("dataset", "cora", "The dataset to use.")
 flags.DEFINE_integer("num_gpus", 1, "Number of GPUs for training.")
 flags.DEFINE_integer("seed", 0, "The random seed for model & data split.")
@@ -77,7 +79,7 @@ flags.DEFINE_float("scheduler_gamma", 0.1, "Decay factor for StepLR scheduler.")
 flags.DEFINE_float("gradient_clip_val", 1.0, "Value for gradient clipping.")
 
 # wandb-related flags
-flags.DEFINE_bool("use_wandb", True, "Enable Weights & Biases logging.")
+flags.DEFINE_bool("use_wandb", False, "Enable Weights & Biases logging.")
 flags.DEFINE_string("wandb_project", "probing-glms", "wandb project name.")
 flags.DEFINE_string("wandb_entity", None, "wandb team or user name.")
 flags.DEFINE_enum(
@@ -85,7 +87,7 @@ flags.DEFINE_enum(
 )
 
 # Optuna flags
-flags.DEFINE_bool("use_optuna", False, "Enable Optuna for hyperparameter optimization.")
+flags.DEFINE_bool("use_optuna", True, "Enable Optuna for hyperparameter optimization.")
 flags.DEFINE_integer("optuna_n_trials", 10, "Number of Optuna trials.")
 
 
@@ -348,9 +350,8 @@ def main(argv):  # pylint: disable=unused-argument
         )
         evaluate(probe, X_test, y_test, class_map=class_map, wandb_logger=wandb_logger)
 
-    if wandb_logger:
-        wandb_logger.finish()
-
+    if FLAGS.use_wandb and wandb.run is not None:
+        wandb.finish()
 
 if __name__ == "__main__":
     app.run(main)
