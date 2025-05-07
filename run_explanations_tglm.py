@@ -36,7 +36,7 @@ flags.DEFINE_string("dataset", "cora", "Dataset name used during training.")
 flags.DEFINE_string("llm_model_name", "phi-3.5", "LLM model name identifier.")
 flags.DEFINE_integer("seed", 0, "Random seed used during training.")
 flags.DEFINE_string("save_dir", "models", "Base directory for trained models.")
-flags.DEFINE_string("datasets_root", os.path.expandvars("/home/$USER/multimodal_explainability/datasets"), "Root directory for datasets.")
+flags.DEFINE_string("datasets_root", os.path.expandvars("/scratch/$USER/datasets"), "Root directory for datasets.")
 flags.DEFINE_string("llm_params_file", "src/llm_params.json", "Path to LLM parameters file.")
 flags.DEFINE_float("lr", 1e-4, "Learning rate used during training.")
 flags.DEFINE_integer("scheduler_step_size", 3, "Scheduler step size.")
@@ -46,7 +46,7 @@ flags.DEFINE_integer("gnn_num_layers", 2, "GNN number of layers.")
 flags.DEFINE_integer("n_gnn_toks", 10, "Number of GNN tokens.")
 flags.DEFINE_string("hf_cache", "./hf_cache/", "HuggingFace cache directory.")
 flags.DEFINE_integer("gpu", 0, "GPU index (-1 for CPU).")
-flags.DEFINE_integer("num_examples", 2, "Total examples to analyze.")
+flags.DEFINE_integer("num_examples", 1, "Total examples to analyze.")
 flags.DEFINE_integer("start_example", 0, "Skip first N examples.")
 flags.DEFINE_bool("use_wandb", False, "Enable WandB logging.")
 flags.DEFINE_string("wandb_project", "glm-explanations", "WandB project.")
@@ -158,73 +158,219 @@ def get_adapter_cls(llm_model_name: str) -> Type[LLMAdapter]:
         logging.warning(f"No specific adapter found for '{llm_model_name}'. Defaulting to LLaMAAdapter.")
         return Phi3Adapter
     
+# def process_graph_data(batch, model_wrapper, dataset, device, i):
+#     """
+#     Process graph data and extract the relevant embeddings for the current example.
+#     Simplified function that follows the TEA_GLM model's approach to handling node embeddings.
+    
+#     Args:
+#         batch: The current batch from the dataloader
+#         model_wrapper: The model wrapper containing the graph encoder and projector
+#         dataset: The full dataset
+#         device: The device to use for computation
+#         i: The index of the current example
+        
+#     Returns:
+#         xs: List of token embeddings for the current example node
+#     """
+#     xs = None
+    
+#     try:
+#         # Extract node_id from batch (this follows TEA_GLM model's approach)
+#         node_id = getattr(batch, 'node_id', None)
+#         logging.info(f"Node ID from batch: {node_id}")
+        
+#         # Check if the dataset has graph data that should be used
+#         graph_input = None
+#         if hasattr(dataset, 'graph_data'):
+#             logging.info("Using graph data from dataset")
+#             graph_input = dataset.graph_data.to(device)
+#         else:
+#             logging.info("Using graph data from batch")
+#             graph_input = batch
+            
+#         with torch.no_grad():
+#             # Encode the graph
+#             graph_emb = model_wrapper.model.encode_graph(graph_input)
+#             logging.info(f"Graph embeddings shape: {graph_emb.shape}")
+            
+#             # Filter based on node_id (following TEA_GLM approach)
+#             if node_id is not None:
+#                 graph_emb = graph_emb[node_id]
+#                 logging.info(f"Node-filtered embeddings shape: {graph_emb.shape}")
+            
+#             # Project the embeddings
+#             projected_emb = model_wrapper.model.projector(graph_emb)
+#             logging.info(f"Projected embeddings shape: {projected_emb.shape}")
+            
+#             # Handle list node_id case as in the TEA_GLM class
+#             if isinstance(node_id, list):
+#                 projected_emb = projected_emb.view(1, -1, projected_emb.shape[-1])
+#                 logging.info("Reshaped embeddings for list node_id")
+                
+#             # Split into token embeddings
+#             xs = [hi.squeeze(0) for hi in projected_emb.split(1, dim=0)]
+#             logging.info(f"Created {len(xs)} token embeddings")
+            
+#             # Ensure embeddings match model's dtype
+#             if xs and len(xs) > 0:
+#                 param = next(model_wrapper.model.llm.llm.parameters(), None)
+#                 if param is not None:
+#                     model_dtype = param.dtype
+#                     xs = [x.to(model_dtype) for x in xs]
+#                     logging.info(f"Converted embeddings to model dtype: {model_dtype}")
+                
+#     except Exception as e:
+#         logging.error(f"Error processing graph data for example {i}: {e}", exc_info=True)
+#         xs = None
+        
+#     return xs
+
 def process_graph_data(batch, model_wrapper, dataset, device, i):
     """
     Process graph data and extract the relevant embeddings for the current example.
-    Simplified function that follows the TEA_GLM model's approach to handling node embeddings.
-    
+    This updated function handles datasets where graph data might be an attribute of 
+    the 'dataset' object (i.e., dataset.graph_data) or directly within the 'batch' 
+    object (i.e., batch.x, batch.edge_index), common for datasets like
+    "web-qsp", "clegr-facts", and "clegr-reasoning".
+
     Args:
-        batch: The current batch from the dataloader
-        model_wrapper: The model wrapper containing the graph encoder and projector
-        dataset: The full dataset
-        device: The device to use for computation
-        i: The index of the current example
+        batch: The current batch from the dataloader. For some datasets, this
+               object itself contains graph structure (e.g., .x, .edge_index).
+        model_wrapper: The model wrapper containing the graph encoder and projector.
+                       Expected to have model_wrapper.model.encode_graph(graph_input)
+                       and model_wrapper.model.projector(embeddings).
+        dataset: The full dataset object. May have a 'graph_data' attribute.
+        device: The torch device to use for computation (e.g., 'cuda', 'cpu').
+        i: The index of the current example (primarily for logging purposes).
         
     Returns:
-        xs: List of token embeddings for the current example node
+        xs: A list containing one tensor of token embeddings for the current example node(s).
+            The tensor shape is typically (sequence_length, embedding_dimension).
+            Returns None if an error occurs during processing.
     """
-    xs = None
+    xs = None  # Initialize to None; will be returned in case of errors
     
     try:
-        # Extract node_id from batch (this follows TEA_GLM model's approach)
+        # Extract node_id from batch (consistent with TEA_GLM model's approach)
         node_id = getattr(batch, 'node_id', None)
-        logging.info(f"Node ID from batch: {node_id}")
         
-        # Check if the dataset has graph data that should be used
-        graph_input = None
-        if hasattr(dataset, 'graph_data'):
-            logging.info("Using graph data from dataset")
-            graph_input = dataset.graph_data.to(device)
+        # If node_id is a tensor, it's good practice to move it to CPU for indexing,
+        # as indexing operations are often more straightforward or required on CPU.
+        if isinstance(node_id, torch.Tensor):
+            node_id_for_indexing = node_id.cpu()
         else:
-            logging.info("Using graph data from batch")
-            graph_input = batch
+            node_id_for_indexing = node_id # Can be int, list, or None
             
-        with torch.no_grad():
+        logging.info(f"Example {i}: Node ID from batch: {node_id_for_indexing} (original type: {type(node_id)})")
+        
+        # Determine the source of graph data
+        graph_input_candidate = None
+        source_description = ""
+
+        # Priority 1: Use dataset.graph_data if available and not None
+        if hasattr(dataset, 'graph_data') and dataset.graph_data is not None:
+            logging.info(f"Example {i}: Using graph data from dataset.graph_data.")
+            graph_input_candidate = dataset.graph_data
+            source_description = "dataset.graph_data"
+        # Priority 2: Use batch if it has .x and .edge_index (for datasets like web-qsp)
+        elif hasattr(batch, 'x') and hasattr(batch, 'edge_index'):
+            logging.info(f"Example {i}: Using graph data from batch object (batch.x and batch.edge_index exist).")
+            graph_input_candidate = batch
+            source_description = "batch object with x/edge_index"
+        else:
+            # Fallback: If no specific graph data source is identified,
+            # attempt to use the raw batch object as graph input.
+            # This maintains compatibility with the original function's implicit else case.
+            logging.info(f"Example {i}: No dataset.graph_data found, and batch does not explicitly show .x/.edge_index. "
+                         f"Attempting to use the raw batch as graph input.")
+            graph_input_candidate = batch
+            source_description = "raw batch object (fallback)"
+
+        graph_input = None
+        if graph_input_candidate is not None:
+            if hasattr(graph_input_candidate, 'to') and callable(getattr(graph_input_candidate, 'to')):
+                graph_input = graph_input_candidate.to(device)
+                logging.info(f"Example {i}: Moved {source_description} (type: {type(graph_input_candidate)}) to device '{device}'.")
+            else:
+                graph_input = graph_input_candidate # Assume already on device or doesn't need moving
+                logging.warning(f"Example {i}: {source_description} (type: {type(graph_input_candidate)}) "
+                                f"has no .to() method. Using as is. Ensure it's on the correct device.")
+        
+        if graph_input is None:
+            # This condition implies graph_input_candidate was None.
+            raise ValueError(f"Example {i}: Graph input source is None. Cannot proceed with graph encoding.")
+
+        with torch.no_grad(): # Ensure no gradients are computed during inference/embedding extraction
             # Encode the graph
             graph_emb = model_wrapper.model.encode_graph(graph_input)
-            logging.info(f"Graph embeddings shape: {graph_emb.shape}")
+            logging.info(f"Example {i}: Raw graph embeddings shape: {graph_emb.shape}")
             
             # Filter based on node_id (following TEA_GLM approach)
-            if node_id is not None:
-                graph_emb = graph_emb[node_id]
-                logging.info(f"Node-filtered embeddings shape: {graph_emb.shape}")
+            if node_id_for_indexing is not None:
+                # Perform indexing using the (potentially CPU-bound) node_id_for_indexing
+                current_node_embeddings = graph_emb[node_id_for_indexing]
+                
+                # If a single node was selected (e.g., node_id is int),
+                # current_node_embeddings might be 1D. Unsqueeze to make it 2D (1, features).
+                if current_node_embeddings.dim() == 1:
+                    current_node_embeddings = current_node_embeddings.unsqueeze(0)
+                
+                graph_emb = current_node_embeddings # Update graph_emb to the filtered embeddings
+                logging.info(f"Example {i}: Node-filtered embeddings shape: {graph_emb.shape}")
+            else:
+                logging.info(f"Example {i}: No node_id provided or node_id is invalid for filtering. Using all graph embeddings.")
             
             # Project the embeddings
             projected_emb = model_wrapper.model.projector(graph_emb)
-            logging.info(f"Projected embeddings shape: {projected_emb.shape}")
+            logging.info(f"Example {i}: Projected embeddings shape: {projected_emb.shape}")
             
-            # Handle list node_id case as in the TEA_GLM class
-            if isinstance(node_id, list):
-                projected_emb = projected_emb.view(1, -1, projected_emb.shape[-1])
-                logging.info("Reshaped embeddings for list node_id")
-                
-            # Split into token embeddings
+            # Handle specific reshaping if node_id was a list (as in TEA_GLM class)
+            # This typically means treating embeddings of multiple nodes as a single sequence for the LLM.
+            if isinstance(node_id, list): # Check original node_id type
+                # If projected_emb is 2D (e.g., [num_nodes_in_list, proj_dim]),
+                # unsqueeze it to make it 3D (1, num_nodes_in_list, proj_dim)
+                # This treats all nodes from the list as one sequence for this example.
+                if projected_emb.dim() == 2:
+                    projected_emb = projected_emb.unsqueeze(0)
+                    logging.info(f"Example {i}: Reshaped projected_emb for list node_id to: {projected_emb.shape}")
+                elif projected_emb.dim() == 3 and projected_emb.shape[0] == 1:
+                    logging.info(f"Example {i}: projected_emb for list node_id already in suitable shape: {projected_emb.shape}")
+                else:
+                    # This case indicates an unexpected shape for 'projected_emb' when node_id is a list.
+                    # The original TEA_GLM code used `projected_emb.view(1, -1, projected_emb.shape[-1])`.
+                    # If the current shape is not (num_nodes, dim) or (1, num_nodes, dim), this view might behave unexpectedly
+                    # or the projector's output format for list node_ids needs clarification.
+                    # For now, we log a warning. If the projector returns e.g. (N, P_tok, P_dim),
+                    # view(1, -1, P_dim) would make it (1, N*P_tok, P_dim).
+                    # The unsqueeze(0) handles the (N,D) -> (1,N,D) case.
+                    logging.warning(f"Example {i}: projected_emb shape is {projected_emb.shape} for list node_id. "
+                                    "Review if this shape is expected before split, or adjust projector output/reshaping logic.")
+
+            # Split into token embeddings.
+            # Assumes projected_emb is (num_examples_here_usually_1, num_tokens_in_sequence, hidden_dim).
+            # .split(1, dim=0) creates a list of tensors, each [1, num_tokens, hidden_dim].
+            # .squeeze(0) removes the leading dimension, resulting in [num_tokens, hidden_dim].
             xs = [hi.squeeze(0) for hi in projected_emb.split(1, dim=0)]
-            logging.info(f"Created {len(xs)} token embeddings")
+            logging.info(f"Example {i}: Created {len(xs)} token embedding sequence(s). Each of shape ~ (seq_len, embed_dim).")
             
-            # Ensure embeddings match model's dtype
+            # Ensure embeddings match the language model's expected dtype
             if xs and len(xs) > 0:
-                param = next(model_wrapper.model.llm.llm.parameters(), None)
-                if param is not None:
-                    model_dtype = param.dtype
+                # Infer model dtype from one of its parameters
+                llm_param = next(model_wrapper.model.llm.llm.parameters(), None)
+                if llm_param is not None:
+                    model_dtype = llm_param.dtype
                     xs = [x.to(model_dtype) for x in xs]
-                    logging.info(f"Converted embeddings to model dtype: {model_dtype}")
-                
+                    logging.info(f"Example {i}: Converted token embeddings to model dtype: {model_dtype}")
+                else:
+                    logging.warning(f"Example {i}: Could not determine model dtype from LLM parameters. Embeddings dtype not changed.")
+            
     except Exception as e:
         logging.error(f"Error processing graph data for example {i}: {e}", exc_info=True)
-        xs = None
-        
+        xs = None # Explicitly set xs to None on any exception
+            
     return xs
+
 
 def debug_dataloader(loader, max_samples=5):
     """Debug function to check if dataloader contains batches and print first few samples"""
@@ -338,7 +484,8 @@ def main(argv):
     # Main Processing Loop
     logging.info(f"Starting explanation process for {FLAGS.num_examples} examples from the test set...")
     examples_processed = 0
-    base_save_dir = os.path.join("explanations", FLAGS.llm_model_name, FLAGS.dataset, f"seed_{FLAGS.seed}")
+    base_save_dir = os.path.join(os.path.expandvars("/scratch/$USER/explanations2"), FLAGS.method, FLAGS.llm_model_name, FLAGS.dataset, f"seed_{FLAGS.seed}")
+
     os.makedirs(base_save_dir, exist_ok=True)
     logging.info(f"Saving explanations to: {base_save_dir}")
 
