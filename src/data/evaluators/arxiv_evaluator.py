@@ -4,15 +4,28 @@ from src.data.evaluators.evaluator import DatasetEvaluator
 class ArxivEvaluator(DatasetEvaluator):
     def __init__(self):
         super().__init__()
-        self.class_to_label = {0: 'Arxiv CS.NA', 1: 'Arxiv CS.MM', 2: 'Arxiv CS.LO', 3: 'Arxiv CS.CY', 4: 'Arxiv CS.CR', 5: 'Arxiv CS.DC', 6: 'Arxiv CS.HC', 7: 'Arxiv CS.CE', 8: 'Arxiv CS.NI', 9: 'Arxiv CS.CC', 10: 'Arxiv CS.AI', 11: 'Arxiv CS.MA', 12: 'Arxiv CS.GL', 13: 'Arxiv CS.NE', 14: 'Arxiv CS.SC', 15: 'Arxiv CS.AR', 16: 'Arxiv CS.CV', 17: 'Arxiv CS.GR', 18: 'Arxiv CS.ET', 19: 'Arxiv CS.SY', 20: 'Arxiv CS.CG', 21: 'Arxiv CS.OH', 22: 'Arxiv CS.PL', 23: 'Arxiv CS.SE', 24: 'Arxiv CS.LG', 25: 'Arxiv CS.SD', 26: 'Arxiv CS.SI', 27: 'Arxiv CS.RO', 28: 'Arxiv CS.IT', 29: 'Arxiv CS.PF', 30: 'Arxiv CS.CL', 31: 'Arxiv CS.IR', 32: 'Arxiv CS.MS', 33: 'Arxiv CS.FL', 34: 'Arxiv CS.DS', 35: 'Arxiv CS.OS', 36: 'Arxiv CS.GT', 37: 'Arxiv CS.DB', 38: 'Arxiv CS.DL', 39: 'Arxiv CS.DM'}
-        self.class_names = list(self.class_to_label.values())
-        self.class_to_label["None"] = len(self.class_names)
+        self.class_names = [
+            'arxiv cs.na', 'arxiv cs.mm', 'arxiv cs.lo', 'arxiv cs.cy', 'arxiv cs.cr',
+            'arxiv cs.dc', 'arxiv cs.hc', 'arxiv cs.ce', 'arxiv cs.ni', 'arxiv cs.cc',
+            'arxiv cs.ai', 'arxiv cs.ma', 'arxiv cs.gl', 'arxiv cs.ne', 'arxiv cs.sc',
+            'arxiv cs.ar', 'arxiv cs.cv', 'arxiv cs.gr', 'arxiv cs.et', 'arxiv cs.sy',
+            'arxiv cs.cg', 'arxiv cs.oh', 'arxiv cs.pl', 'arxiv cs.se', 'arxiv cs.lg',
+            'arxiv cs.sd', 'arxiv cs.si', 'arxiv cs.ro', 'arxiv cs.it', 'arxiv cs.pf',
+            'arxiv cs.cl', 'arxiv cs.ir', 'arxiv cs.ms', 'arxiv cs.fl', 'arxiv cs.ds',
+            'arxiv cs.os', 'arxiv cs.gt', 'arxiv cs.db', 'arxiv cs.dl', 'arxiv cs.dm'
+        ]
 
-    def match_prediction(self, prediction: str, ground_truths: list[str]) -> str:
-        p = prediction.strip()
-        for truth in ground_truths:
-            if p.startswith(truth):
-                return truth
+        self.class_to_label = {name: i for i, name in enumerate(self.class_names)}
+        self.class_to_label["none"] = len(self.class_names)
+
+
+    def match_prediction(self, prediction: str) -> str:
+        # get the part after the last dot, uppercase for uniformity
+        suffix = prediction.split('.')[-1].strip().upper()
+
+        for gt in self.class_names:
+            if gt.split('.')[-1].strip().upper() == suffix:
+                return gt
         return "None"
     
     def max_class_toklen(self, llm_tokenizer: AutoTokenizer) -> int:
@@ -42,9 +55,9 @@ class ArxivEvaluator(DatasetEvaluator):
             
         self.add_raw(llm_output, gt_str)
         
-        matched = self.match_prediction(llm_output, self.class_names)
+        matched = self.match_prediction(llm_output)
         p_lbl = self.class_to_label[matched]
-        g_lbl = self.class_to_label[gt_str]
+        g_lbl = self.class_to_label[gt_str.lower()]
 
         # register for later metric computation
         self.add(p_lbl, g_lbl)
