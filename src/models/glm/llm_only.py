@@ -77,13 +77,7 @@ class LLMOnly(BaseGLM):
         context = data.context if hasattr(data, "context") else None
 
         # convert context to text from dict
-        con = []
-        for i in range(len(data.question)):
-            tempcon = ""
-            if context is not None:
-                for key, value in context.items():
-                    tempcon += key + ": " + value[i] + "\n"
-            con.append(tempcon)
+        con = self.get_context(data)
 
         # Handle questions without node features:
         batch_unique = data.batch.unique()
