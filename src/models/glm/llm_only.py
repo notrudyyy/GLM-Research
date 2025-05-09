@@ -126,16 +126,7 @@ class LLMOnly(BaseGLM):
         # Encode the graph using the provided GNN.
 
         # Convert context dict to a string, if provided.
-        con = []
-        for i in range(len(data.question)):
-            tempcon = ""
-            if context is not None:
-                if type(context) == dict:
-                    for key, value in context.items():
-                        tempcon += key + ": " + value[i] + "\n"
-                elif type(context) == str:
-                    tempcon = context
-            con.append(tempcon)
+        con = self.get_context(data)
         # Get the inputs for the language model.
         inputs_embeds, attention_mask, _ = self.llm._get_embeds(
             question, con, None, modifier=modifier

@@ -17,6 +17,15 @@ from src.models.llm.llm_wrapper import LLM
 import torch
 import torch.nn as nn
 
+BOS = "<s>[INST]"
+EOS_USER = "[/INST]"
+EOS = "[/s]"
+IGNORE_INDEX = -100
+MAX_TXT_LEN = 16384
+MAX_NEW_TOKENS = 32
+PAD_TOKEN_ID = 0
+PADDING_SIDE = "left"
+
 
 class CrossAttentionMH(nn.Module):
     def __init__(self, hidden_dim, num_heads=4, dropout=0.1, dtype=None):
@@ -199,16 +208,7 @@ class NodeGRetriever(BaseGLM):
 
         logging.debug(f"XS shape: {xs[0].shape}, {xs[1].shape}, XS length: {len(xs)}")
 
-        con = []
-        for i in range(len(data.question)):
-            tempcon = ""
-            if context is not None:
-                if type(context) == dict:
-                    for key, value in context.items():
-                        tempcon += key + ": " + value[i] + "\n"
-                elif type(context) == str:
-                    tempcon = context
-            con.append(tempcon)
+        con = self.get_context(data)
 
         # Handle questions without node features:
         # batch_unique = data.batch.unique()
@@ -261,8 +261,10 @@ class NodeGRetriever(BaseGLM):
         x = self.encode_graph(data)
         if node_id is not None:
             x = x[node_id]
-        x = self.projector(x)
-        xs = self.cross_attn(x, data.batch, question_embeds, attention_mask)
+        x_proj = self.projector(x)
+        # set proj dtype to llm dtype
+        x_proj = x_proj.to(self.llm.dtype)
+        xs = self.cross_attn(x_proj, data.batch, question_embeds, attention_mask)
         # xs = [hi.squeeze(0) for hi in x.split(1, dim=0)]
 
         # Convert context dict to a string, if provided.
@@ -286,7 +288,7 @@ class NodeGRetriever(BaseGLM):
         #     xs = [xs[i] if i in batch_unique else None for i in range(batch_size)]
 
         # Get the inputs for the language model.
-        inputs_embeds, attention_mask, _ = self.llm._get_embeds(
+        inputs_embeds, attention_mask, _ = self.get_embeds(
             data.question, con, xs, modifier=modifier
         )
         with self.llm.autocast_context:

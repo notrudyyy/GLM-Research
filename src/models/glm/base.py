@@ -3,6 +3,7 @@ from absl import logging
 from src.modifiers import Modifier
 from src.models.llm.llm_wrapper import LLM
 
+
 class BaseGLM(torch.nn.Module):
     r"""
     Base class for all Graph Language Models (GLMs).
@@ -34,7 +35,7 @@ class BaseGLM(torch.nn.Module):
         self.projector = None
         self.EOS_TOKEN_ID = llm.tokenizer("[/s]", add_special_tokens=False).input_ids[0]
         self.LLM_EOS_TOKEN_ID = llm.tokenizer.eos_token_id
-        
+
         if use_lora:
             from peft import (
                 LoraConfig,
@@ -56,7 +57,7 @@ class BaseGLM(torch.nn.Module):
                 task_type="CAUSAL_LM",
             )
             self.llm_generator = get_peft_model(self.llm_generator, config)
-        
+
     def __repr__(self):
         return (
             f"{self.__class__.__name__}(\n"
@@ -64,6 +65,25 @@ class BaseGLM(torch.nn.Module):
             f"  gnn={self.gnn},\n"
             f")"
         )
+
+    def get_context(self, data):
+        context = data.context
+        con = []
+        for i in range(len(data.question)):
+            tempcon = ""
+            if context is not None:
+                if type(context) == dict:
+                    for key, value in context.items():
+                        tempcon += key + ": " + value[i] + "\n"
+                elif type(context) == list:
+                    tempcon = context[i]
+                else:
+                    raise TypeError(
+                        f"Unsupported context type: {type(context)}. Expected dict or list."
+                    )
+            con.append(tempcon)
+            
+        return con
 
     def _in_house_generate(self, inputs_embeds, attention_mask, max_length):
         # Cache the embedding layer outside the loop.
@@ -96,9 +116,12 @@ class BaseGLM(torch.nn.Module):
             past_key_values = outputs.past_key_values
             next_token_logits = outputs.logits[:, -1, :]
             next_token_id = next_token_logits.argmax(dim=-1, keepdim=True)
-            
+
             # check if the next token is the end of sequence token
-            if next_token_id.item() == self.EOS_TOKEN_ID or next_token_id.item() == self.LLM_EOS_TOKEN_ID:
+            if (
+                next_token_id.item() == self.EOS_TOKEN_ID
+                or next_token_id.item() == self.LLM_EOS_TOKEN_ID
+            ):
                 break
             generated_tokens.append(next_token_id)
 
@@ -107,9 +130,9 @@ class BaseGLM(torch.nn.Module):
 
         # Concatenate generated token ids.
         generated_sequence = torch.cat(generated_tokens, dim=1)
-        
+
         logging.debug(f"Number of generated tokens: {len(generated_tokens)}")
-        
+
         return generated_sequence
 
     def generate(self, inputs_embeds, attention_mask, max_length, **kwargs):
@@ -129,22 +152,21 @@ class BaseGLM(torch.nn.Module):
         This method should be implemented by subclasses.
         """
         raise NotImplementedError
-    
+
     def load_projector(self, path):
         r"""
         Loads the projector from a file.
         """
         self.projector.load_state_dict(torch.load(path, weights_only=False))
         logging.info("Loaded projector from %s.", path)
-        
 
     def encode_graph(self, data):
         r"""
         Encodes the graph into a single vector.
-        
+
         Args:
             data (Batch): A torch_geometric Batch containing at least 'x', 'edge_index', and 'batch'.
-            
+
         Returns:
             torch.Tensor: The encoded graph representation.
         """
@@ -171,7 +193,9 @@ class BaseGLM(torch.nn.Module):
         """
         raise NotImplementedError
 
-    def inference(self, data, max_out_tokens: int, graph_data = None, modifier: Modifier =None):
+    def inference(
+        self, data, max_out_tokens: int, graph_data=None, modifier: Modifier = None
+    ):
         r"""
         Inference pass of the model.
 

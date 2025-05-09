@@ -113,16 +113,7 @@ class GRetriever(BaseGLM):
         # print(xs)
 
         # convert context to text from dict
-        con = []
-        for i in range(len(data.question)):
-            tempcon = ""
-            if context is not None:
-                if type(context) == dict:
-                    for key, value in context.items():
-                        tempcon += key + ": " + value[i] + "\n"
-                elif type(context) == str:
-                    tempcon = context
-            con.append(tempcon)
+        con = self.get_context(data)
 
         # Handle questions without node features:
         batch_unique = data.batch.unique()
